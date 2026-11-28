@@ -5159,12 +5159,41 @@ document.addEventListener("change", async (e) => {
 // hides — it is clutter while typing a message — and returns when
 // the input blurs. Tapping the conversation dismisses the keyboard
 // (and brings the research row back).
+//
+// While the keyboard itself is up (html.kb-open), the thread
+// furniture yields — the portrait stage collapses and the header
+// drops to essentials (see styles.css) — so the messages and the
+// composer own the remaining height instead of one clipped line.
+// The keyboard is recognised two ways, because phones report it two
+// ways: with interactive-widget=resizes-content the visual viewport
+// itself shrinks by the keyboard's height; with overlays-content it
+// is the gap between the layout and visual viewports. Either way a
+// shrink of the visual viewport's height far beyond any browser
+// chrome's (~60px) is a keyboard, so the visible height is measured
+// against the tallest the viewport has stood at this width. A
+// focused composer input on a touch device is the second signal:
+// the keyboard is coming even before its first resize lands.
 function setupKeyboardDock(): void {
   const vv = window.visualViewport;
   const root = document.documentElement;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  let peakH = 0;
+  let peakW = 0;
+  let measuredKb = false;
+  let focusKb = false;
+  const applyKbOpen = () => root.classList.toggle("kb-open", measuredKb || focusKb);
   const update = () => {
     const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
     root.style.setProperty("--kb", kb + "px");
+    if (vv) {
+      // A width change is a rotation or a window reshape: the old
+      // peak belongs to the old shape, so start the measure over.
+      if (peakW && Math.abs(vv.width - peakW) > 1) peakH = 0;
+      peakW = vv.width;
+      if (vv.height > peakH) peakH = vv.height;
+      measuredKb = peakH - vv.height > 120;
+      applyKbOpen();
+    }
   };
   if (vv) {
     vv.addEventListener("resize", update);
@@ -5176,6 +5205,10 @@ function setupKeyboardDock(): void {
     if (id === "chat-input" || id === "research-input") {
       root.classList.toggle("kb-chat", id === "chat-input");
       root.classList.toggle("kb-research", id === "research-input");
+      if (coarse) {
+        focusKb = true;
+        applyKbOpen();
+      }
     }
     if (id === "chat-input") {
       window.setTimeout(() => {
@@ -5191,6 +5224,8 @@ function setupKeyboardDock(): void {
       const next = (e as FocusEvent).relatedTarget as HTMLElement | null;
       if (!next || (next.id !== "chat-input" && next.id !== "research-input")) {
         root.classList.remove("kb-chat", "kb-research");
+        focusKb = false;
+        applyKbOpen();
       }
     }
   });

@@ -632,6 +632,11 @@ textarea { width: 100%; resize: vertical; }
   display: flex;
   justify-content: center;
   padding: 16px 16px 4px;
+  /* The stage yields when the keyboard opens (html.kb-open, in the
+     keyboard block below): padding and the portrait's size ride the
+     panel tempo, so the collapse — and the return — is a mood move,
+     never a wait on content. */
+  transition: padding var(--t-panel) var(--ease), opacity var(--t-panel) var(--ease);
 }
 .thread-hero .portrait {
   width: 160px;
@@ -640,6 +645,7 @@ textarea { width: 100%; resize: vertical; }
   max-height: 44vw;
   border-radius: var(--r-card);
   box-shadow: 0 0 0 1.5px var(--teal);
+  transition: width var(--t-panel) var(--ease), height var(--t-panel) var(--ease);
 }
 .thread-head .back-btn {
   background: none;
@@ -1222,6 +1228,39 @@ body.is-thread .composer-dock {
 }
 html.kb-chat body.is-thread .composer-dock .research-row,
 html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
+/* Keyboard open (html.kb-open, set by the client when the visual
+   viewport shrinks by a keyboard's worth, or a composer input is
+   focused on a touch device): the thread furniture yields, so the
+   conversation — not the stage — owns what height is left (Neil,
+   Nov 28, 2026: "When the keyboard comes up you lose almost your
+   entire view to clutter"). The portrait stage collapses to nothing
+   and the header drops to essentials — back, the Face's name, the
+   overflow menu — while Export / Note / Pin and the tagline lines
+   step out. The header's step-out is instant (content never waits);
+   the stage rides the panel tempo down and, when the keyboard
+   closes, cross-fades back as mood. The messages area flexes into
+   every pixel the furniture gives up. */
+html.kb-open body.is-thread .thread-hero {
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+html.kb-open body.is-thread .thread-hero .portrait {
+  width: 0;
+  height: 0;
+}
+html.kb-open body.is-thread .thread-head {
+  padding-top: 8px;
+  padding-bottom: 6px;
+}
+html.kb-open body.is-thread .thread-head > .btn,
+html.kb-open body.is-thread .thread-tag,
+html.kb-open body.is-thread .thread-voice,
+html.kb-open body.is-thread .thread-note { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .thread-hero, .thread-hero .portrait { transition: none; }
+}
 /* The header's overflow menu: everything that is not the chat lives
    behind one small button, so the thread stays clean — messages and
    the composer, nothing else. */
