@@ -563,7 +563,7 @@ textarea { width: 100%; resize: vertical; }
   100% { transform: translateY(0); opacity: 1; }
 }
 .machine-list { margin-top: 10px; }
-.machine-list summary { cursor: pointer; font-weight: 800; font-size: var(--t-secondary); color: var(--butter); padding: 4px 2px; }
+.machine-list-head { cursor: pointer; font: inherit; font-weight: 800; font-size: var(--t-secondary); color: var(--butter); background: none; border: 0; padding: 4px 2px; text-align: left; }
 .machine-list-items { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 2px; }
 .machine-list-item {
   background: rgba(255, 243, 220, 0.1);
@@ -1224,8 +1224,7 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
    behind one small button, so the thread stays clean — messages and
    the composer, nothing else. */
 .thread-menu { position: relative; margin-left: auto; flex: none; }
-.thread-menu summary {
-  list-style: none;
+.thread-menu-btn {
   cursor: pointer;
   font-size: 1.4rem;
   line-height: 1;
@@ -1234,9 +1233,12 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
   color: var(--ink);
   letter-spacing: 1px;
 }
-.thread-menu summary::-webkit-details-marker { display: none; }
-.thread-menu summary:hover { background: rgba(0, 0, 0, 0.06); }
+.thread-menu-btn:hover { background: rgba(0, 0, 0, 0.06); }
 .thread-menu-list {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity var(--t-panel) var(--ease), transform var(--t-panel) var(--ease), visibility var(--t-panel);
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
@@ -1252,6 +1254,7 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
   z-index: 60;
 }
 .thread-menu-list .btn { justify-content: flex-start; text-align: left; }
+.thread-menu.open .thread-menu-list { opacity: 1; visibility: visible; transform: none; }
 
 .chat-error {
   background: var(--card);
@@ -1385,17 +1388,18 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
 }
 .store-jump a:hover { background: var(--teal-soft); }
 .store-group { margin-bottom: 16px; }
-.store-group summary {
+.store-group .group-head {
   cursor: pointer;
   padding: 10px 2px;
-  list-style: none;
   display: flex;
   align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
+  width: 100%;
+  font: inherit;
+  text-align: left;
 }
-.store-group summary::-webkit-details-marker { display: none; }
-.store-group summary .summary-title {
+.store-group .group-head .summary-title {
   font-family: "Libre Franklin", sans-serif;
   font-weight: 800;
   font-size: var(--t-label);
@@ -1403,8 +1407,8 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
   text-transform: uppercase;
   color: var(--ink);
 }
-.store-group summary .summary-title::before { content: "▸ "; color: var(--cherry); }
-.store-group[open] summary .summary-title::before { content: "▾ "; }
+.store-group .group-head .summary-title::before { content: "▸ "; color: var(--cherry); }
+.store-group.open .group-head .summary-title::before { content: "▾ "; }
 
 /* Pricing explainer: plain-words "Understand our pricing", collapsed
    behind a tap, sitting above the price list. */
@@ -1415,7 +1419,7 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
   padding: 2px 14px 6px;
   margin-bottom: 18px;
 }
-.pricing-explainer summary { padding: 12px 2px; }
+.pricing-explainer .group-head { padding: 12px 2px; }
 .pricing-body p { font-size: var(--t-secondary); line-height: 1.5; color: var(--ink-soft); margin: 0 0 10px; }
 .pricing-body p b { color: var(--ink); }
 .pricing-body .pricing-contact {
@@ -2173,7 +2177,7 @@ input:focus, textarea:focus, select:focus {
 }
 
 /* ---------- Store group headers: a labelled plate, not bare text --- */
-.store-group summary {
+.store-group .group-head {
   background-color: var(--card);
   background-image: var(--tex-cream);
   background-size: 340px;
@@ -2663,7 +2667,7 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
   min-height: 0;
 }
 .thread-head .btn.small:hover { background-color: #FFF6DC; filter: none; transform: none; }
-.thread-menu summary {
+.thread-menu-btn {
   background-color: var(--stock);
   background-image: var(--tex-cream);
   background-size: 340px;
@@ -2928,7 +2932,7 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
   padding: 10px;
 }
 .machine-bay-flap { background: rgba(255,243,220,.08); }
-.machine-list summary { color: var(--gold-hi); }
+.machine-list-head { color: var(--gold-hi); }
 
 /* ---------- Connected: the switchboard, and the readers ----------- */
 .switchboard-strip {
@@ -3063,11 +3067,10 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
   .view.view-enter .switchboard-strip, .view.view-enter .chooser-card {
     animation: showroom-arrive 600ms var(--ease) both;
   }
-  .view.view-enter .store-group[open] > :not(summary),
-  .view.view-enter .machine-list[open] > :not(summary) {
+  .view.view-enter .store-group.open > .collapse,
+  .view.view-enter .machine-list.open > .collapse {
     animation: showroom-arrive 400ms var(--ease) both;
   }
-  details.thread-menu[open] .thread-menu-list { animation: showroom-arrive 400ms var(--ease) both; }
 }
 @media (prefers-reduced-motion: reduce) {
   .view.view-enter { animation: none; }
@@ -3090,8 +3093,8 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
 .thread.look-night-watch .thread-head .btn.small,
 .thread.look-signal-red .thread-head .back-btn, .thread.look-ledger-lake .thread-head .back-btn,
 .thread.look-night-watch .thread-head .back-btn,
-.thread.look-signal-red .thread-menu summary, .thread.look-ledger-lake .thread-menu summary,
-.thread.look-night-watch .thread-menu summary {
+.thread.look-signal-red .thread-menu-btn, .thread.look-ledger-lake .thread-menu-btn,
+.thread.look-night-watch .thread-menu-btn {
   background: var(--card);
   background-image: none;
   color: var(--teal);
@@ -3144,3 +3147,23 @@ html.read-contrast .nav-btn { color: #EFE6CE; }
 html.read-contrast .nav-btn.active { color: #FFFFFF; }
 html.read-contrast .google-state { color: #F3E7C8; }
 html.read-contrast .page-title, html.read-contrast .section-title { color: #FFF6E0; }
+
+/* ---------- Collapsibles (P4, house sweep Nov 28, 2026) -------------
+   Button-driven panels in place of native <details>: the body sits in
+   a grid row that eases between 0fr and 1fr on the panel timing token,
+   fading as it goes — no snap, no teleporting page height. The head is
+   a real <button> (aria-expanded), the body a labelled region. */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--t-panel) var(--ease), opacity var(--t-panel) var(--ease);
+}
+.store-group.open > .collapse, .machine-list.open > .collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.collapse-inner { overflow: hidden; min-height: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .collapse, .thread-menu-list { transition: none; }
+}

@@ -418,9 +418,7 @@ function photonCardHtml(p: (typeof PHOTONS)[number]): string {
     ${cardStats([
       ["Price", "$499.00 ($514.00 at checkout)"],
       ["Or monthly", "$49/mo · $39/mo on a 2-year plan · $539/yr"],
-      ["Built from", "About 90,000 lines of instructions"],
-      ["Inside", "30 specialists, plus five tuning dials set to what matters to you"],
-      ["Build time", "About 300 hours, about 37 working days"],
+      ["Tuning", "Seven yes/no questions set how it talks, so it focuses on what matters to you"],
       ["Chats", "300 chats a month, free forever — no subscription needed"],
     ])}
     <p class="fine">A Supernova is unlimited in usefulness: each Supernova has a focus out of the box but does far more, and becomes you through use.</p>
@@ -443,8 +441,6 @@ function productCardHtml(p: (typeof PRODUCTS)[number]): string {
     ${cardStats([
       ["Kind", isSpark ? "Spark — one button, one job" : "Plug — runs on its own"],
       ["Category", p.category],
-      ["Built from", isSpark ? "About 7,500 lines of instructions" : "About 15,000 lines of instructions"],
-      ["Build time", isSpark ? "About 25 hours, about 3 working days" : "About 50 hours, about 6 working days"],
       ["Personal", `${v.price} (${v.total} at checkout)`],
       ["Business", `${other.price} (${other.total} at checkout)`],
     ])}
@@ -467,9 +463,7 @@ function tierCardHtml(tier: "supernova" | "satellite" | "upkeep"): string {
       ${cardStats([
         ["Price", "$499.00 ($514.00 at checkout)"],
         ["Or monthly", "$49/mo · $39/mo on a 2-year plan · $539/yr"],
-        ["Built from", "About 90,000 lines of instructions"],
-        ["Inside", "30 specialists, plus five tuning dials"],
-        ["Build time", "About 300 hours, about 37 working days"],
+        ["Tuning", "Seven yes/no questions set how it talks"],
         ["Chats", "300 chats a month, free forever — no subscription needed"],
       ])}
       <p class="fine">The whole front office in one: messages, calendar, paperwork, and anything else that comes up — and it learns how you like things done.</p>
@@ -487,8 +481,6 @@ function tierCardHtml(tier: "supernova" | "satellite" | "upkeep"): string {
       ${cardStats([
         ["Price", "$99.00 ($101.97 at checkout)"],
         ["Or monthly", "$33/mo · $26/mo on a 2-year plan · $363/yr"],
-        ["Built from", "About 45,000 lines of instructions"],
-        ["Build time", "About 150 hours, about 19 working days"],
         ["Chats", "300 chats a month, free forever — no subscription needed"],
       ])}
       <div class="card-actions">${buyButton(buyUrl(SATELLITE.url, "satellite"), "$101.97", owned)}</div>`,
@@ -519,8 +511,6 @@ function personalityCardHtml(): string {
     ${cardStats([
       ["Kind", "Spark — one button, one job"],
       ["Price", "$19–$25"],
-      ["Built from", "About 7,500 lines of instructions"],
-      ["Build time", "About 25 hours, about 3 working days"],
     ])}`,
   );
 }
@@ -588,10 +578,36 @@ function openTierCard(tier: "supernova" | "satellite" | "upkeep", opener: HTMLEl
 // Escape key. The X and Close buttons go through the click handler.
 document.addEventListener("click", (e) => {
   const m = cardModal();
-  if (!m.hidden && e.target === m) closeCard();
+  if (!m.hidden && e.target === m) {
+    // A dismissal gets the swoosh, like every other dismissal.
+    playSwoosh();
+    closeCard();
+  }
+  // A tap anywhere outside an open thread menu closes it.
+  const menu = document.querySelector(".thread-menu.open");
+  if (menu && !(e.target as HTMLElement).closest(".thread-menu")) {
+    menu.classList.remove("open");
+    menu.querySelector(".thread-menu-btn")?.setAttribute("aria-expanded", "false");
+  }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeCard();
+  if (e.key === "Escape") {
+    const menu = document.querySelector(".thread-menu.open");
+    if (menu) {
+      menu.classList.remove("open");
+      menu.querySelector(".thread-menu-btn")?.setAttribute("aria-expanded", "false");
+      playSwoosh();
+    }
+    if (!cardModal().hidden) playSwoosh();
+    closeCard();
+  }
+});
+
+// Selects and file pickers answer with the click too: changing one is
+// a tap, and the change event is the only place it lands.
+document.addEventListener("change", (e) => {
+  const el = e.target as HTMLElement;
+  if (el.tagName === "SELECT" || (el.tagName === "INPUT" && ["file", "checkbox", "radio"].includes((el as HTMLInputElement).type))) playClick();
 });
 
 // ---------- Connected extras: Messages, Contacts, Calendar, Drive ----------
@@ -1200,10 +1216,10 @@ function machineHtml(
     </div>
     <button class="machine-dispense-btn" data-action="${opts.dispenseAction}" data-machine="${id}">DISPENSE</button>
     ${bay}
-    <details class="machine-list">
-      <summary>${esc(opts.listLabel)}</summary>
-      <div class="machine-list-items">${list}</div>
-    </details>
+    <div class="machine-list">
+      <button type="button" class="machine-list-head" data-action="machine-list-toggle" aria-expanded="false">${esc(opts.listLabel)}</button>
+      <div class="collapse"><div class="collapse-inner"><div class="machine-list-items">${list}</div></div></div>
+    </div>
   </div>`;
 }
 
@@ -1426,15 +1442,15 @@ function renderChatThread(): string {
       <a class="btn small" href="${esc(api.threadExportUrl(p.name))}" download>Export</a>
       <button class="btn small" data-action="edit-thread-note" data-photon="${esc(p.name)}">Note</button>
       <button class="btn small" data-action="${isPinnedFace(p.name) ? "unpin-face" : "pin-face"}" data-photon="${esc(p.name)}">${isPinnedFace(p.name) ? "Unpin" : "Pin"}</button>
-      <details class="thread-menu">
-        <summary aria-label="More options">···</summary>
+      <div class="thread-menu">
+        <button type="button" class="thread-menu-btn" data-action="thread-menu-toggle" aria-expanded="false" aria-label="More options">···</button>
         <div class="thread-menu-list">
           ${isAtom ? "" : `<button class="btn small" data-action="customize" data-photon="${esc(p.name)}">Customize</button>
           <button class="btn small call" data-action="call" data-photon="${esc(p.name)}">Call · Upkeep</button>
           <button class="btn small" data-action="report-prism" data-photon="${esc(p.name)}">Report to Prism 5</button>`}
           <button class="btn small" data-action="delete-thread" data-photon="${esc(p.name)}">Delete conversation</button>
         </div>
-      </details>
+      </div>
     </div>
     <div class="thread-hero">${portraitImg(160)}</div>
     <div class="messages" id="messages">${msgs}</div>
@@ -2998,12 +3014,12 @@ function renderStore(): string {
       ${buyButton(buyUrl(NOVA.url, "Nova-" + a.name), "$81.37", owned)}
     </div>`;
   });
-  const supernovaRow = `    <div class="poster-row" id="store-supernova"><button class="poster-btn" data-action="tier-info" data-tier="supernova" aria-label="More about Supernova"><img src="/brand/poster-supernova.jpg" alt="Supernova poster loading="lazy" decoding="async", the whole front office"></button><div class="pr-txt"><b>Supernova</b><span class="desc">${esc(TIER_COPY.supernova.body)}</span><span class="desc">${esc(TIER_COPY.supernova.hours)}</span><span class="price">$499.00</span><span class="at">$514.00 at checkout</span>${buyButton(buyUrl(SUPERNOVA.url, "supernova"), "$514.00", allOwned || ownedProducts.includes("supernova"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
+  const supernovaRow = `    <div class="poster-row" id="store-supernova"><button class="poster-btn" data-action="tier-info" data-tier="supernova" aria-label="More about Supernova"><img src="/brand/poster-supernova.jpg" alt="Supernova poster loading="lazy" decoding="async", the whole front office"></button><div class="pr-txt"><b>Supernova</b><span class="desc">${esc(TIER_COPY.supernova.body)}</span><span class="price">$499.00</span><span class="at">$514.00 at checkout</span>${buyButton(buyUrl(SUPERNOVA.url, "supernova"), "$514.00", allOwned || ownedProducts.includes("supernova"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
         <a class="btn small" href="${esc(buyUrl(SUPERNOVA.monthly.url, "supernova-monthly"))}" target="_blank" rel="noopener">$49/mo</a>
         <a class="btn small" href="${esc(buyUrl(SUPERNOVA.twoYear.url, "supernova-two-year"))}" target="_blank" rel="noopener">$39/mo · 2-year</a>
         <a class="btn small" href="${esc(buyUrl(SUPERNOVA.annual.url, "supernova-annual"))}" target="_blank" rel="noopener">$539/yr</a>
       </div></div></div>`;
-  const satelliteRow = `    <div class="poster-row" id="store-satellite"><button class="poster-btn" data-action="tier-info" data-tier="satellite" aria-label="More about Satellite"><img src="/brand/poster-satellite.jpg" alt="Satellite poster loading="lazy" decoding="async", one Brain, one Face, one job duty"></button><div class="pr-txt"><b>Satellite</b><span class="desc">${esc(TIER_COPY.satellite.body)}</span><span class="desc">${esc(TIER_COPY.satellite.hours)}</span><span class="price">$99.00</span><span class="at">$101.97 at checkout</span>${buyButton(buyUrl(SATELLITE.url, "satellite"), "$101.97", allOwned || ownedProducts.includes("satellite"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
+  const satelliteRow = `    <div class="poster-row" id="store-satellite"><button class="poster-btn" data-action="tier-info" data-tier="satellite" aria-label="More about Satellite"><img src="/brand/poster-satellite.jpg" alt="Satellite poster loading="lazy" decoding="async", one Brain, one Face, one job duty"></button><div class="pr-txt"><b>Satellite</b><span class="desc">${esc(TIER_COPY.satellite.body)}</span><span class="price">$99.00</span><span class="at">$101.97 at checkout</span>${buyButton(buyUrl(SATELLITE.url, "satellite"), "$101.97", allOwned || ownedProducts.includes("satellite"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
         <a class="btn small" href="${esc(buyUrl(SATELLITE.monthly.url, "satellite-monthly"))}" target="_blank" rel="noopener">$33/mo</a>
         <a class="btn small" href="${esc(buyUrl(SATELLITE.twoYear.url, "satellite-two-year"))}" target="_blank" rel="noopener">$26/mo · 2-year</a>
         <a class="btn small" href="${esc(buyUrl(SATELLITE.annual.url, "satellite-annual"))}" target="_blank" rel="noopener">$363/yr</a>
@@ -3011,7 +3027,7 @@ function renderStore(): string {
   const novaRow = `    <div class="poster-row" id="store-nova"><img src="/brand/starburst.jpg" alt="Nova, the helper loading="lazy" decoding="async" for your own day"><div class="pr-txt"><b>Nova</b><span class="desc">Nova is the helper for your own day, not a business — new mail that needs you comes to your chat with replies drafted in your words, alongside your calendar, reminders, a morning briefing, and gentle check-ins.</span><span class="desc">What Nova opens:</span><ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul><span class="price">$79.00</span><span class="at">$81.37 at checkout</span>${buyButton(buyUrl(NOVA.url, "nova-personal"), "$81.37", allOwned || ownedProducts.includes("nova"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
         <a class="btn small" href="${esc(buyUrl(NOVA.monthly.url, "nova-monthly"))}" target="_blank" rel="noopener">$10/mo</a><span class="fine">$10.00/month ($10.30 at checkout)</span>
       </div><p class="fine">The business set stays locked on Nova alone — it opens with a business Launch, Supernova or Satellite, on the Business side.</p></div></div>`;
-  const personalUpkeepCard = `    <div class="card upkeep-card" id="store-personal-upkeep"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><div><h2>Personal Upkeep</h2><p>The care that keeps your personal helper working well — updates as they come out, and help first when you need it; your first three months come with Nova, then $9 a month, only if you want it.</p><p class="price">$9.00/month <span class="fine">($9.27 at checkout)</span></p><div class="row">${buyButton(buyUrl(PERSONAL_UPKEEP.url, "personal-upkeep"), "$9.27", allOwned || ownedProducts.includes("personal-upkeep"))}</div></div></div>`;
+  const personalUpkeepCard = `    <div class="card upkeep-card" id="store-personal-upkeep"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><div><h2>Personal Upkeep</h2><p>The care that keeps your personal helper working well — updates as they come out, and help first when you need it; only if you want it — $9 a month.</p><p class="price">$9.00/month <span class="fine">($9.27 at checkout)</span></p><div class="row">${buyButton(buyUrl(PERSONAL_UPKEEP.url, "personal-upkeep"), "$9.27", allOwned || ownedProducts.includes("personal-upkeep"))}</div></div></div>`;
   const photonItems = PHOTONS.map((p, i) => ({
     code: machineCode(i),
     name: p.name,
@@ -3030,18 +3046,22 @@ function renderStore(): string {
     pack: `<button class="machine-pack-btn" data-action="machine-goto" data-machine="store-novas" data-index="${i}" aria-label="Show ${esc(a.name)}">${atomPortraitHtml(a.name, 84)}<span class="pack-name">${esc(a.name)}</span></button>`,
     bay: atomCards[i],
   }));
-  const photonsGroup = `    <details class="store-group" id="store-supernovas" ${storeOpen.supernovas ? "open" : ""}>
-      <summary><span class="summary-title">Meet the Supernovas</span><span class="fine">12 Supernovas · tap to hide</span></summary>
+  const photonsGroup = `    <div class="store-group${storeOpen.supernovas ? " open" : ""}" id="store-supernovas">
+      <button type="button" class="group-head" data-action="group-toggle" data-group="supernovas" aria-expanded="${storeOpen.supernovas}" aria-controls="store-supernovas-body"><span class="summary-title">Meet the Supernovas</span><span class="fine">12 Supernovas</span></button>
+      <div class="collapse" id="store-supernovas-body"><div class="collapse-inner">
       <p class="page-lede">Each of the twelve is a Supernova on its own — spin the drum to the one you want, then press DISPENSE and it drops into the tray below, ready to buy.</p>
       ${machineHtml("store-supernovas", { title: "SUPERNOVAS", priceLine: "$499 one-time", listLabel: "See all 12 Supernovas", dispenseAction: "machine-dispense", kind: "photon", items: photonItems })}
       ${sealStripHtml("Dispense her, live with her a fortnight — if she isn't for you, we refund you in full.")}
-    </details>`;
-  const atomsGroup = `<details class="store-group" id="store-novas" ${storeOpen.novas ? "open" : ""}>
-      <summary><span class="summary-title">Meet the Novas</span><span class="fine">12 Novas · tap to hide</span></summary>
+      </div></div>
+    </div>`;
+  const atomsGroup = `<div class="store-group${storeOpen.novas ? " open" : ""}" id="store-novas">
+      <button type="button" class="group-head" data-action="group-toggle" data-group="novas" aria-expanded="${storeOpen.novas}" aria-controls="store-novas-body"><span class="summary-title">Meet the Novas</span><span class="fine">12 Novas</span></button>
+      <div class="collapse" id="store-novas-body"><div class="collapse-inner">
       <p class="page-lede">Each of the twelve is a Nova on its own — spin the drum to the one you want, then press DISPENSE and it drops into the tray below, ready to buy.</p>
       ${machineHtml("store-novas", { title: "NOVAS", priceLine: "$79 outright · or $10/month", listLabel: "See all 12 Novas", dispenseAction: "machine-dispense", kind: "atom", items: atomItems })}
       ${sealStripHtml("Dispense her, live with her a fortnight — if she isn't for you, we refund you in full.")}
-    </details>`;
+      </div></div>
+    </div>`;
   const upkeepCard = `    <div class="card upkeep-card" id="store-upkeep"><button class="poster-btn upkeep-poster-btn" data-action="tier-info" data-tier="upkeep" aria-label="More about Upkeep"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"></button><div><h2>Upkeep</h2><p>${esc(UPKEEP_COPY.body)}</p><p class="price">$29.00/month <span class="fine">($29.87 at checkout)</span></p><div class="row">${buyButton(buyUrl(UPKEEP.url, "upkeep"), "$29.87", state?.upkeep === true)}<button class="btn small more-info" data-action="tier-info" data-tier="upkeep">More info</button></div></div></div>`;
   return `
   <section>
@@ -3056,19 +3076,19 @@ function renderStore(): string {
       : `<p class="fine">Checking automatic unlocks…</p>`}
     <div class="chrome-thin"></div>
 
-    <details class="store-group pricing-explainer" id="store-pricing" ${storeOpen.pricing ? "open" : ""}>
-      <summary><span class="summary-title">Understand our pricing</span><span class="fine">tap to read, in plain words</span></summary>
-      <div class="pricing-body">
+    <div class="store-group pricing-explainer${storeOpen.pricing ? " open" : ""}" id="store-pricing">
+      <button type="button" class="group-head" data-action="group-toggle" data-group="pricing" aria-expanded="${storeOpen.pricing}" aria-controls="store-pricing-body"><span class="summary-title">Understand our pricing</span><span class="fine">in plain words</span></button>
+      <div class="collapse" id="store-pricing-body"><div class="collapse-inner"><div class="pricing-body">
         <p><b>First, what are these things?</b> A Launch is what gives this app someone to talk to. With no Launch, there is no one to talk to. A Launch comes in two kinds: a Supernova for a business, or a Nova for your own day. Each one has its own way of helping, like reading your messages with you, checking your calendar, or drafting notes in your words.</p>
         <p><b>A Spark</b> is one button for one job. You press it, it does that one job, and you can press it again as often as you like. It never runs out and it never dies. <b>A Plug</b> is the same idea, except you do not press anything. It runs on its own, in the background, and does its job without being asked.</p>
         <p><b>A Supernova</b> is the full helper. It is the whole front office in one: messages, calendar, paperwork, and anything else that comes up, and it learns how you like things done. <b>A Satellite</b> is a smaller version of the same thing, for one job at a time, with one way of talking and one way of looking. <b>Nova</b> is the helper for your own day, not a business: one inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins. The business set — inbox, calendar and files worked in chat, Switchboard email to approved contacts, proactive checks and reminders, more than one account, and a helper who knows your business — stays locked on Nova alone, and opens with a Supernova or a Satellite.</p>
         <p><b>Upkeep</b> is the care that keeps your helper working well: unlimited chats, updates as they come out, help first when you need it, and talking out loud instead of typing. Upkeep is never required. Every purchase already includes 300 chats a month, free forever, with no monthly payment needed.</p>
         <p><b>How paying works.</b> Some things you pay for once, and then they are yours forever. That is how Sparks, Plugs, Supernova, and Satellite work when you buy them outright. Or you can pay month by month instead. Paying monthly costs less at the start, and if you stop paying, the live help pauses until you start again. What you already bought stays on your phone, nothing is deleted and nothing is chased. Paying for two years at a time costs less each month, because you are committing for longer. Paying for a whole year at once costs the same as 11 months, so the 12th month is free.</p>
-        <p><b>Why does it cost what it does?</b> Each helper is written out, line by line, for the way you actually work, then tested until it works properly, and then kept working with updates. A Supernova is about 300 hours of that careful building and testing. A Satellite is about 150 hours, a Plug about 50 hours, and a Spark about 25 hours. You are paying for that time, and for a helper that is built around your day, not a generic one.</p>
-        <p><b>The small print, in plain words.</b> When you pay, the card company adds a small fee of 3 percent, and the checkout page shows you the full total before you pay anything, so there are no surprises. You can try things free for 14 days, with no card details, no charge, and nothing that renews on its own. If you buy Upkeep with your first purchase, you get 15 percent off your purchases while Upkeep stays on.</p>
+        <p><b>Why does it cost what it does?</b> Each helper is written out, line by line, for the way you actually work, then tested until it works properly, and then kept working with updates. You are paying for that work, and for a helper that is built around your day, not a generic one.</p>
+        <p><b>The small print, in plain words.</b> When you pay, the card company adds a small fee of 3 percent, and the checkout page shows you the full total before you pay anything, so there are no surprises. Everything carries a 14-day money-back promise: if it isn't for you, say so within 14 days and we refund you in full. If you buy Upkeep with your first purchase, you get 15 percent off your purchases while Upkeep stays on.</p>
         <p class="pricing-contact"><b>Questions? Please ask.</b> No question is too small, and you do not need to know anything about technology to ask it. Email us at <a href="mailto:prism5labscontact@gmail.com">prism5labscontact@gmail.com</a> or call <a href="tel:+19203937294">(920) 393-7294</a>. We will explain it in plain words, and help you pick what fits.</p>
-      </div>
-    </details>
+      </div></div></div>
+    </div>
 
     <div class="store-jump" aria-label="Jump to a section">
       ${isPersonal ? `<a href="#store-nova">Nova</a>
@@ -3093,18 +3113,22 @@ function renderStore(): string {
       <button class="toggle-btn ${variant === "personal" ? "active" : ""}" data-action="variant" data-variant="personal">Personal</button>
       <button class="toggle-btn ${variant === "business" ? "active" : ""}" data-action="variant" data-variant="business">Business</button>
     </div>
-    <details class="store-group" id="store-sparks" ${storeOpen.sparks ? "open" : ""}>
-      <summary><span class="summary-title">Sparks</span><span class="fine">${sparkCount} · one button, one job · tap to browse</span></summary>
-      <p class="page-lede">${esc(TIER_COPY.spark.body)} ${esc(TIER_COPY.spark.hours)}</p>
+    <div class="store-group${storeOpen.sparks ? " open" : ""}" id="store-sparks">
+      <button type="button" class="group-head" data-action="group-toggle" data-group="sparks" aria-expanded="${storeOpen.sparks}" aria-controls="store-sparks-body"><span class="summary-title">Sparks</span><span class="fine">${sparkCount} · one button, one job</span></button>
+      <div class="collapse" id="store-sparks-body"><div class="collapse-inner">
+      <p class="page-lede">${esc(TIER_COPY.spark.body)}</p>
       <div class="addon-row featured"><div><b>Personality Builder</b><span>Spark · one button, one job</span><span class="pb-desc">The extra attribute that builds a personality for your interface — for a Spark or Plug that doesn't come with one.</span></div><div class="price">$19–$25</div><button class="btn small more-info" data-action="product-info" data-slug="personality-builder">More info</button></div>
       ${kindGroups("Spark")}
-    </details>
-    <details class="store-group" id="store-plugs" ${storeOpen.plugs ? "open" : ""}>
-      <summary><span class="summary-title">Plugs</span><span class="fine">${plugShown} · runs on its own · tap to browse</span></summary>
-      <p class="page-lede">${esc(TIER_COPY.plug.body)} ${esc(TIER_COPY.plug.hours)}</p>
+      </div></div>
+    </div>
+    <div class="store-group${storeOpen.plugs ? " open" : ""}" id="store-plugs">
+      <button type="button" class="group-head" data-action="group-toggle" data-group="plugs" aria-expanded="${storeOpen.plugs}" aria-controls="store-plugs-body"><span class="summary-title">Plugs</span><span class="fine">${plugShown} · runs on its own</span></button>
+      <div class="collapse" id="store-plugs-body"><div class="collapse-inner">
+      <p class="page-lede">${esc(TIER_COPY.plug.body)}</p>
       ${kindGroups("Plug")}
       ${startMyDaySoon}
-    </details>
+      </div></div>
+    </div>
     <div class="card" id="store-redeem">
       <h2>Redeem a code</h2>
       <p>Have a friends-and-family code? Enter it here and everything unlocks — this is the only place to redeem one.</p>
@@ -3469,7 +3493,7 @@ function novaCard(): string {
       <button class="btn${ns.checkIns ? " primary" : ""}" data-action="nova-checkins" aria-pressed="${ns.checkIns ? "true" : "false"}">${ns.checkIns ? "Check-ins: on" : "Check-ins: off"}</button>
       <button class="btn${ns.gettingStartedNudges ? " primary" : ""}" data-action="nova-nudges" aria-pressed="${ns.gettingStartedNudges ? "true" : "false"}">${ns.gettingStartedNudges ? "Getting-started nudges: on" : "Getting-started nudges: off"}</button>
     </div>
-    <p class="fine">Personal Upkeep: ${hasPersonalUpkeep ? "on — $9 a month, keeping your personal helper cared for." : "not on yet — your first three months come with Nova, then $9 a month in the Store."}</p>
+    <p class="fine">Personal Upkeep: ${hasPersonalUpkeep ? "on — $9 a month, keeping your personal helper cared for." : "not on yet — $9 a month in the Store."}</p>
   </div>`;
 }
 
@@ -3940,21 +3964,10 @@ async function reloadMessages() {
   if (cl && cl.ok) state.calls = cl.calls || [];}
 
 // ---------- Events (delegation) ----------
-// Remember which Store sections the user opened. The toggle event doesn't
-// bubble, so listen in the capture phase on the document.
-document.addEventListener(
-  "toggle",
-  (e) => {
-    const d = e.target as HTMLDetailsElement;
-    if (d && d.tagName === "DETAILS" && d.id.startsWith("store-")) {
-      storeOpen[d.id.slice("store-".length)] = d.open;
-      // A section opening or closing is a switch: the toggle blip,
-      // up when it opens, down when it closes.
-      playToggle(d.open);
-    }
-  },
-  true,
-);
+// Store sections are button-driven collapsibles (P4): the group-toggle
+// branch of the central click dispatcher flips them in place, remembers
+// the choice in storeOpen, and answers with the toggle blip — no native
+// <details>, no snap.
 
 // ---------- Vending machine drum drag ----------
 // A horizontal drag across a machine's glass steps the drum, one
@@ -4056,12 +4069,44 @@ document.addEventListener("click", async (e) => {
     oauthLink.setAttribute("aria-disabled", "true");
   }
   const t = (e.target as HTMLElement).closest("[data-action]") as HTMLElement | null;
-  if (!t) return;
+  if (!t) {
+    // A plain link (a Buy button, a monthly-plan link, an OAuth connect
+    // link, a jump link) carries no data-action, so the dispatcher never
+    // sees it — answer it here with the click, so no tap is silent.
+    if ((e.target as HTMLElement).closest('a[href]')) playClick();
+    return;
+  }
   const action = t.dataset.action || "";
   if (action in TOGGLE_DIRECTIONS) playToggle(TOGGLE_DIRECTIONS[action]());
+  else if (action === "group-toggle" || action === "machine-list-toggle" || action === "thread-menu-toggle")
+    // A collapsible opening or closing is a switch: the toggle blip,
+    // up when it opens, down when it closes, read before the flip.
+    playToggle(!(t.closest(".store-group, .machine-list, .thread-menu") as HTMLElement | null)?.classList.contains("open"));
   else if (SWOOSH_ACTIONS.has(action)) playSwoosh();
   else if (action !== "sound-toggle") playClick();
-  if (action === "goto") {
+  if (action === "group-toggle") {
+    // Flip the Store section in place — no re-render, so the collapse
+    // animation runs — and remember the choice for the next render.
+    const wrap = t.closest(".store-group") as HTMLElement | null;
+    if (wrap) {
+      const open = wrap.classList.toggle("open");
+      t.setAttribute("aria-expanded", String(open));
+      const g = t.dataset.group || "";
+      if (g) storeOpen[g] = open;
+    }
+  } else if (action === "machine-list-toggle") {
+    const wrap = t.closest(".machine-list") as HTMLElement | null;
+    if (wrap) {
+      const open = wrap.classList.toggle("open");
+      t.setAttribute("aria-expanded", String(open));
+    }
+  } else if (action === "thread-menu-toggle") {
+    const wrap = t.closest(".thread-menu") as HTMLElement | null;
+    if (wrap) {
+      const open = wrap.classList.toggle("open");
+      t.setAttribute("aria-expanded", String(open));
+    }
+  } else if (action === "goto") {
     const next = t.dataset.tab as Tab;
     const scrollTo = t.dataset.scroll || "";
     const doSwitch = () => {
@@ -4412,9 +4457,13 @@ document.addEventListener("click", async (e) => {
       toast(r?.message || "That memory didn't delete. Try again.", "err");
     }
   } else if (action === "card-chat") {
-    // Owned Photon: close the card and open the thread.
+    // Owned Photon: close the card and open the thread. The card lives
+    // in the Store, so the tap must also take the owner to the Chat
+    // tab — before this fix it set the thread up and left them in the
+    // Store, and "Start chatting" appeared to do nothing.
     const name = t.dataset.photon || "";
     closeCard();
+    tab = "chat";
     if (name) openPhoton(name);
   } else if (action === "card-chat-atom") {
     // Owned Atom: close the card and open the thread, the same thread
@@ -4422,6 +4471,7 @@ document.addEventListener("click", async (e) => {
     // goes straight to the thread.
     const name = t.dataset.atom || "";
     closeCard();
+    tab = "chat";
     if (name) openThread(name);
   } else if (action === "back-to-front") {
     activePhoton = null;

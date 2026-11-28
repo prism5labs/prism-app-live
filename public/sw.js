@@ -362,7 +362,25 @@
 // drawn. Function, copy and pricing unchanged. The cache bump
 // makes existing installs fetch the new bundle instead of serving
 // the cached one.
-const CACHE = "prism5-v91";
+// v92: House sweep, Area 1 (Nov 28, 2026) — store copy verified
+// against the product and corrected: the invented instruction-line
+// counts (90,000 / 45,000 / 7,500 / 15,000), the "30 specialists,
+// five tuning dials" line (the tuning is seven yes/no questions),
+// the build-hours figures, the "free 14-day trial" wording (it is a
+// 14-day money-back promise), and the "first three months of
+// Personal Upkeep come with Nova" line (no such grant exists) are
+// out. P4: the Store groups, the machine name lists and the thread
+// menu are button-driven collapsibles that fade/slide on the panel
+// timing — no native <details>, no snap. P6: sound coverage is
+// uniform — plain links, selects and file pickers answer with the
+// click, card dismissals by backdrop or Escape answer with the
+// swoosh, and the new collapsibles answer with the toggle blip.
+// Also fixed: "Start chatting" on a Store character card now takes
+// the owner to the Chat tab — it used to set the thread up and
+// leave them standing in the Store.
+// The cache bump makes existing installs fetch the new bundle
+// instead of serving the cached one.
+const CACHE = "prism5-v92";
 // Images (portraits, thumbnails, brand art, chat backgrounds, icons)
 // live in their own cache whose name does NOT change with the shell
 // version. Before v52 every shell bump deleted the one cache on

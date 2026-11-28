@@ -1,31 +1,27 @@
-// Approved Launch copy (Neil, Nov 15, 2026). This is the wording in the
-// builder app (v9): the 90,000-lines claim, the 30 specialists and five
-// tuning dials, and the hours/working-days lines.
-// NOTE: the website was later revised (Nov 15, ~04:30) with precision-language
-// wording for the Supernova sentence and numbers-only stats lines for the
-// lower tiers. The app has not been updated to match yet; when Neil confirms
-// the website wording is the app wording too, update here and in the Store.
+// Launch copy. House sweep, Nov 28, 2026: the earlier builder-app (v9)
+// numbers — 90,000 / 45,000 / 7,500 / 15,000 "lines of instructions",
+// 30 specialists, five tuning dials, and the 300 / 150 / 50 / 25 build
+// hours — do not match the product: the whole app is about 21,000 lines
+// of code, the tuning is seven yes/no questions (src/shared/voices.ts),
+// and no build-hours record exists. They are out. What remains is what
+// the server actually does, stated plainly.
 
 export const TIER_COPY = {
   supernova: {
     title: "Supernova",
-    body: "A Supernova is roughly 90,000 lines of instructions — written carefully, tested until it works, with 30 different specialists underneath and five tuning dials set to what matters to you. When you buy a Supernova, you get all of it: the lines, the specialists, the dials, the testing time, the care, built in.",
-    hours: "That is roughly 300 hours of building and testing, about 37 working days, built in.",
+    body: "A Supernova is the full helper — one Brain, one Face, every job duty. Its instructions are written carefully and tested until they work, and how it talks is tuned to what matters to you, by seven plain yes/no questions. When you buy a Supernova, you get all of it, built in.",
   },
   satellite: {
     title: "Satellite",
-    body: "A Satellite is a smaller build, roughly 45,000 lines, the same careful writing and testing, built from the same system.",
-    hours: "Roughly 150 hours, about 19 working days.",
+    body: "A Satellite is a smaller build — one Brain, one Face, one job duty — written and tested the same careful way, built from the same system.",
   },
   plug: {
     title: "Plug",
-    body: "A Plug is one job, fully automated, roughly 15,000 lines, written and tested the same way.",
-    hours: "Roughly 50 hours, about 6 working days.",
+    body: "A Plug is one job, fully automated, written and tested the same way.",
   },
   spark: {
     title: "Spark",
-    body: "A Spark is one button, one job, roughly 7,500 lines, written and tested the same way.",
-    hours: "Roughly 25 hours, about 3 working days.",
+    body: "A Spark is one button, one job, written and tested the same way.",
   },
 };
 
