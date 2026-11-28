@@ -633,10 +633,14 @@ textarea { width: 100%; resize: vertical; }
   justify-content: center;
   padding: 16px 16px 4px;
   /* The stage yields when the keyboard opens (html.kb-open, in the
-     keyboard block below): padding and the portrait's size ride the
+     keyboard block below): max-height, padding and opacity ride the
      panel tempo, so the collapse — and the return — is a mood move,
-     never a wait on content. */
-  transition: padding var(--t-panel) var(--ease), opacity var(--t-panel) var(--ease);
+     never a wait on content. The portrait inside carries its size
+     inline, so the stage's own height is what gives way, clipping
+     the portrait as it folds. */
+  max-height: 200px;
+  overflow: hidden;
+  transition: max-height var(--t-panel) var(--ease), padding var(--t-panel) var(--ease), opacity var(--t-panel) var(--ease);
 }
 .thread-hero .portrait {
   width: 160px;
@@ -645,7 +649,6 @@ textarea { width: 100%; resize: vertical; }
   max-height: 44vw;
   border-radius: var(--r-card);
   box-shadow: 0 0 0 1.5px var(--teal);
-  transition: width var(--t-panel) var(--ease), height var(--t-panel) var(--ease);
 }
 .thread-head .back-btn {
   background: none;
@@ -1241,14 +1244,11 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
    closes, cross-fades back as mood. The messages area flexes into
    every pixel the furniture gives up. */
 html.kb-open body.is-thread .thread-hero {
+  max-height: 0;
   padding-top: 0;
   padding-bottom: 0;
   opacity: 0;
   pointer-events: none;
-}
-html.kb-open body.is-thread .thread-hero .portrait {
-  width: 0;
-  height: 0;
 }
 html.kb-open body.is-thread .thread-head {
   padding-top: 8px;
@@ -1259,7 +1259,7 @@ html.kb-open body.is-thread .thread-tag,
 html.kb-open body.is-thread .thread-voice,
 html.kb-open body.is-thread .thread-note { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .thread-hero, .thread-hero .portrait { transition: none; }
+  .thread-hero { transition: none; }
 }
 /* The header's overflow menu: everything that is not the chat lives
    behind one small button, so the thread stays clean — messages and
