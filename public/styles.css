@@ -79,6 +79,7 @@
   --t-panel: 400ms;
   --t-view: 600ms;
   --t-world: 1200ms;
+  --t-mood: 1800ms;
   --t-cine: 1450ms;
   /* Bottom nav height (8px top pad + 44px target + 10px bottom pad)
      plus the spacing scale's 16px step: where toasts dock (§4 #11). */
@@ -968,27 +969,28 @@ textarea { width: 100%; resize: vertical; }
 /* A fixed poster-art layer behind the whole app, specific to the Photon
    (or tab) you are with, rotating every 2 days. The scrim keeps the art
    muted so text stays readable, and follows the active look set through
-   --cream, so dark skins get a dark scrim. Switching tabs (or Photons)
-   slides the art along: the layer fades and shifts out, the art swaps
-   mid-fade, and it slides back in. Reduced motion shows the art with
-   no slide. */
+   --cream, so dark skins get a dark scrim. The art lives on two stacked
+   layers that cross-fade: on a switch the incoming picture fades in
+   over the outgoing one over --t-mood — the mood changes slowly while
+   the content above it has already swapped instantly (the motion
+   charter, below). Reduced motion swaps the art with no fade. */
 .app-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
   background-color: var(--cream);
+  pointer-events: none;
+}
+.app-bg-art {
+  position: absolute;
+  inset: 0;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  pointer-events: none;
-  opacity: 1;
-  transform: translateX(0);
-  transition: opacity var(--t-world) var(--ease), transform var(--t-world) var(--ease);
-}
-.app-bg.is-sliding {
   opacity: 0;
-  transform: translateX(var(--bg-shift, 48px));
+  transition: opacity var(--t-mood) var(--ease);
 }
+.app-bg-art.is-on { opacity: 1; }
 .app-bg-scrim {
   position: absolute;
   inset: 0;
@@ -999,7 +1001,7 @@ textarea { width: 100%; resize: vertical; }
   );
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-bg { transition: none; }
+  .app-bg-art { transition: none; }
 }
 /* Menu buttons inside a skinned thread use the skin's card, not white,
    so the overflow menu stays in the same world as the chat. */
@@ -1844,29 +1846,22 @@ html.read-contrast .btn.store-outline:hover { background: #FADFDF; }
 /* ---------- Smoothness: one coherent app, not pieces stuck together --
    Nov 18, 2026 second pass; slow fades Nov 19, 2026 (the fade rule:
    every transition fades in and out slowly — no chop, nothing that
-   feels like a video popping up). View switches cross-fade at
-   --t-view, 600ms out and in (see fadeTo in client/main.ts,
-   .view-leaving below), the landing fades in over --t-view, the card modal fades out as
-   well as in (the close used to hide at once — see closeCard in
-   client/main.ts), the nav active state eases, and an OAuth return
-   skips the opening film (the splash stays as a static cover until
-   the first render, then fades away over 600ms — see
-   dismissSplashFast). Same-view re-renders (data arriving, chat
-   streaming) swap instantly, so nothing flickers while it works.
-   Everything here is off under prefers-reduced-motion: static, no
-   animation. The readability controls and the Neon look are untouched. */
-/* No fill mode on purpose: with `both`, the animation's final keyframe
-   (opacity 1) keeps applying after it ends and overrides the
-   .view-leaving fade-out, so a tab switch never faded out at all
-   (caught by the fade probe, Nov 19, 2026). Without fill, the view
-   rests at its natural opacity once the animation ends, and the
-   fade-out transition can take over. */
-.view.view-enter { animation: view-in var(--t-view) var(--ease); }
-@keyframes view-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
-}
-.view.view-leaving { opacity: 0; transition: opacity var(--t-view) var(--ease); }
+   feels like a video popping up). Amended Nov 28, 2026 by Neil's
+   ruling — "Content instant, mood slow": a view switch no longer
+   fades the content at all (the .view-enter / .view-leaving rules
+   that used to live here are retired); the content swaps instantly
+   and the room art cross-fades behind it over --t-mood (see the
+   motion charter at the end of this file, and fadeTo in
+   client/main.ts). What still fades here: the landing (the chooser)
+   over --t-view, the card modal out as well as in (the close used
+   to hide at once — see closeCard in client/main.ts), the nav
+   active state, and an OAuth return's splash cover (the splash
+   stays as a static cover until the first render, then fades away
+   over 600ms — see dismissSplashFast). Same-view re-renders (data
+   arriving, chat streaming) swap instantly, so nothing flickers
+   while it works. Everything here is off under
+   prefers-reduced-motion: static, no animation. The readability
+   controls and the Neon look are untouched. */
 .chooser { animation: landing-in var(--t-view) var(--ease) both; }
 @keyframes landing-in {
   from { opacity: 0; transform: translateY(6px); }
@@ -1876,8 +1871,7 @@ html.read-contrast .btn.store-outline:hover { background: #FADFDF; }
    tempo (see dismissSplashWithCurtain in client/main.ts). */
 .nav-btn { transition: color var(--t-panel) var(--ease), box-shadow var(--t-panel) var(--ease); }
 @media (prefers-reduced-motion: reduce) {
-  .view.view-enter, .chooser { animation: none; }
-  .view.view-leaving { transition: none; }
+  .chooser { animation: none; }
   .nav-btn { transition: none; }
 }
 
@@ -3047,34 +3041,17 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
 }
 
 /* ---------- Motion: the charter -----------------------------------
-   Content swaps instantly (fadeTo in client/main.ts); the frame
-   cross-fades around it — the room art slides over --t-world, and
-   the incoming view's panels arrive in one 600ms fade-and-settle
-   beat, in place, no dead air, nothing popping. Panels opening
-   (the Store's groups, the thread menu) fade and settle over
-   400ms instead of snapping. Presses answer in 150ms of depth
+   Neil's ruling, Nov 28, 2026: "Content instant, mood slow." A view
+   change (fadeTo in client/main.ts) swaps its content instantly —
+   full opacity in the swap frame, no fade-in, no rise-and-settle;
+   the .view-enter rules that used to live here are retired. The
+   slowness lives in the mood: the room art cross-fades behind the
+   new view over --t-mood (the .app-bg-art layers, in the Chat
+   backgrounds section), the way Loremaster's world veil does.
+   Panels opening inside a view (the Store's groups, the thread
+   menu) still fade and settle over 400ms on their own .collapse
+   transition instead of snapping. Presses answer in 150ms of depth
    (--t-press, already on the buttons). */
-.view.view-enter { animation: showroom-view-in var(--t-view) var(--ease); }
-@keyframes showroom-view-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes showroom-arrive {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .view.view-enter .card, .view.view-enter .machine, .view.view-enter .poster-row,
-  .view.view-enter .seal-strip, .view.view-enter .thread-hero, .view.view-enter .messages,
-  .view.view-enter .composer-dock, .view.view-enter .day-strip, .view.view-enter .pinned-list,
-  .view.view-enter .switchboard-strip, .view.view-enter .chooser-card {
-    animation: showroom-arrive 600ms var(--ease) both;
-  }
-  .view.view-enter .store-group.open > .collapse,
-  .view.view-enter .machine-list.open > .collapse {
-    animation: showroom-arrive 400ms var(--ease) both;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .view.view-enter { animation: none; }
-}
 
 /* ---------- Photon looks keep their own skin ----------------------
    The Showroom's thread surfaces step aside inside a look thread,

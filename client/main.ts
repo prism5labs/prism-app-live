@@ -3648,11 +3648,8 @@ const CHAT_BACKGROUNDS = [
   "/chat-bg/bg-spacestation.jpg",
 ];
 const BG_SWAP_INTERVAL_MS = 60000;
-const TAB_ORDER: Tab[] = ["chat", "connected", "store", "you"];
 let bgIndex = 0;
 let lastBgKey = "";
-let lastTab: Tab = "chat";
-let bgSwapTimer: number | null = null;
 let bgIntervalTimer: number | null = null;
 
 function bgSeed(): string {
@@ -3660,28 +3657,42 @@ function bgSeed(): string {
   return "tab:" + tab;
 }
 
-function applyBackground(url: string, dir: number): void {
-  const bg = document.getElementById("app-bg") as HTMLElement | null;
-  if (!bg) return;
-  if (bgSwapTimer) window.clearTimeout(bgSwapTimer);
-  bg.classList.add("is-sliding");
-  bg.style.setProperty("--bg-shift", `${dir * 48}px`);
-  bgSwapTimer = window.setTimeout(() => {
-    bg.style.backgroundImage = `url("${url}")`;
-    bg.classList.remove("is-sliding");
-  }, 500);
+// The room art lives on two stacked layers (#app-bg-a / #app-bg-b)
+// that cross-fade: the incoming picture is painted on the hidden
+// layer and fades in over the outgoing one over --t-mood, so the
+// room changes its mood slowly while the content above it has
+// already swapped instantly. No timers, no mid-fade image swap —
+// the layers simply trade opacity, and a switch mid-fade retargets
+// the same trade from wherever the opacities stand.
+let bgFront: "a" | "b" = "a";
+let bgCurrentUrl = "";
+function applyBackground(url: string): void {
+  if (url === bgCurrentUrl) return;
+  const a = document.getElementById("app-bg-a");
+  const b = document.getElementById("app-bg-b");
+  if (!a || !b) return;
+  bgCurrentUrl = url;
+  const front = bgFront === "a" ? a : b;
+  const back = bgFront === "a" ? b : a;
+  back.style.backgroundImage = `url("${url}")`;
+  // Recalc before the class flip, so the opacity transition runs
+  // from the layer's current state instead of snapping with the art.
+  void back.offsetWidth;
+  back.classList.add("is-on");
+  front.classList.remove("is-on");
+  bgFront = bgFront === "a" ? "b" : "a";
 }
 
-function nextBackground(dir: number): void {
+function nextBackground(): void {
   bgIndex = (bgIndex + 1) % CHAT_BACKGROUNDS.length;
-  applyBackground(CHAT_BACKGROUNDS[bgIndex], dir);
+  applyBackground(CHAT_BACKGROUNDS[bgIndex]);
 }
 
 function startBgInterval(): void {
   if (bgIntervalTimer !== null) return;
   bgIntervalTimer = window.setInterval(() => {
     if (document.hidden) return;
-    nextBackground(1);
+    nextBackground();
   }, BG_SWAP_INTERVAL_MS);
 }
 
@@ -3690,37 +3701,33 @@ function syncAppBackground(): void {
   if (!bg) return;
   startBgInterval();
   const key = bgSeed();
-  // Slide direction follows the tab order: moving right through the tabs
-  // slides the art in from the right, moving back slides it from the left.
-  const dir = TAB_ORDER.indexOf(tab) >= TAB_ORDER.indexOf(lastTab) ? 1 : -1;
   const changed = key !== lastBgKey;
   lastBgKey = key;
-  lastTab = tab;
-  if (!changed && bg.style.backgroundImage) return;
-  if (!bg.style.backgroundImage) {
+  if (!changed && bgCurrentUrl) return;
+  if (!bgCurrentUrl) {
     // First paint: show the current background without advancing.
-    applyBackground(CHAT_BACKGROUNDS[bgIndex], dir);
+    applyBackground(CHAT_BACKGROUNDS[bgIndex]);
     return;
   }
   // Tab or Photon change: step to the next background in the cycle.
-  nextBackground(dir);
+  nextBackground();
 }
 
 // A view change (tab, thread, customizer, call screen, briefing) is
-// one beat, never two: the Atomic Showroom motion charter (Nov 28,
-// 2026) — content swaps instantly, and the *frame* cross-fades around
-// it. The incoming view's panels fade and settle over 600ms
-// (.view-enter in styles.css), the room art slides and cross-fades
-// behind them (syncAppBackground), and nothing ever sits on dead air
-// waiting for an empty screen to finish leaving. The old model —
-// 600ms out, a beat of nothing, 600ms in — is retired: it read as
-// lag, and the fade rule was never a licence for dead air. Same-view
-// re-renders — data arriving, chat streaming — skip this entirely
-// and stay instant, so nothing flickers while it works. Everything
-// here is off under prefers-reduced-motion.
+// one beat: the content swaps instantly and is simply *there* —
+// full opacity in the swap frame, no fade-in, no rise-and-settle —
+// and the slowness lives in the mood: the room art cross-fades
+// behind the new view over --t-mood (syncAppBackground), the way
+// Loremaster's world veil does. Neil's ruling, Nov 28, 2026:
+// "Content instant, mood slow." Both earlier models are retired —
+// the two-act wait (600ms out, dead air, 600ms in) read as lag, and
+// the Showroom's 600ms content fade-in still made the content
+// itself the slow thing. Same-view re-renders — data arriving,
+// chat streaming — were always instant and stay so. The mood
+// cross-fade is off under prefers-reduced-motion.
 
-// A tab switch swaps at once (fadeTo, below); the settle of the new
-// view carries the fade. The name stays from the old model — every
+// fadeTo is the single door every navigation walks through: it
+// runs the swap now. The name stays from the old model — every
 // caller still means "take me there, gracefully".
 let navFadeTimer: number | null = null;
 function fadeTo(fn: () => void, after?: () => void): void {
@@ -3731,17 +3738,10 @@ function fadeTo(fn: () => void, after?: () => void): void {
   fn();
   if (after) after();
 }
-let lastViewKey = "";
-function viewKey(): string {
-  return [tab, activePhoton || "", customizePhoton || "", callPhotonName || "", dayOpen ? "day" : ""].join("|");
-}
 
 function render() {
   renderNav();
   const v = view();
-  const key = viewKey();
-  const switched = key !== lastViewKey;
-  lastViewKey = key;
   if (tab === "chat")
     v.innerHTML = callPhotonName
       ? renderCallScreen()
@@ -3755,13 +3755,6 @@ function render() {
   else if (tab === "connected") v.innerHTML = renderConnected();
   else if (tab === "store") v.innerHTML = renderStore();
   else v.innerHTML = renderYou();
-  if (switched) {
-    // Restart the entrance animation even when switching fast: remove,
-    // force a reflow, re-add.
-    v.classList.remove("view-enter");
-    void v.offsetWidth;
-    v.classList.add("view-enter");
-  }
   // Thread mode: a chat thread is a full-height flex column (see
   // body.is-thread in styles.css), so the keyboard never blocks the
   // conversation or the composer. Only a real thread gets it — the

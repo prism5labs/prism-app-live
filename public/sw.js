@@ -378,9 +378,19 @@
 // Also fixed: "Start chatting" on a Store character card now takes
 // the owner to the Chat tab — it used to set the thread up and
 // leave them standing in the Store.
+// v93: the motion charter amended on Neil's ruling (Nov 28, 2026) —
+// "Content instant, mood slow" (elevation P2 + P3). A view change
+// — tab switch or sub-view (thread, customizer, call screen,
+// briefing) — now swaps its content instantly at full opacity: the
+// 600ms content fade-in and panel rise-and-settle are retired.
+// The slowness lives in the mood: the room art rides two stacked
+// layers that cross-fade over 1800ms (--t-mood), the way
+// Loremaster's world veil does, replacing the old slide-out /
+// mid-fade swap / slide-in. Panels opening inside a view keep
+// their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v92";
+const CACHE = "prism5-v93";
 // Images (portraits, thumbnails, brand art, chat backgrounds, icons)
 // live in their own cache whose name does NOT change with the shell
 // version. Before v52 every shell bump deleted the one cache on
