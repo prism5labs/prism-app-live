@@ -146,9 +146,31 @@ const untitled = systemPromptFor("Prism", "Prism", null, {
 });
 check("no title means no title line", !untitled.includes("They prefer to be addressed as"));
 check("neutral rule present with no title", untitled.includes(NEUTRAL_RULE));
+// Prohibition mentions are not instructions to use a gendered form:
+// the prompt forbids these forms in more than one place (the neutral
+// rule above, and the humour block's "Do not address the owner as
+// \"sir,\" …"), and stripping only the one NEUTRAL_RULE string left
+// the other prohibition behind to trip this check. Strip every
+// prohibition clause — a clause that orders the reader NOT to address
+// the owner with one of these forms (never / do not / don't, plus an
+// address verb, plus the form) — wherever it appears, then scan what
+// remains. A positive instruction is untouched by this: "Address the
+// owner as \"sir\"" carries no negation, survives the strip, and
+// still fails the scan below.
+function stripAddressProhibitions(text: string): string {
+  return text.replace(
+    /[^.!?\n]*\b(?:never|do not|don't|do not ever)\b[^.!?\n]*\baddress(?:es|ed|ing)?\b[^.!?\n]*\b(?:sir|ma'am|madam|gentleman|lady)\b[^.!?\n]*/gi,
+    "",
+  );
+}
 check(
-  "no title means no gendered address anywhere outside the rule",
-  untitled.replace(NEUTRAL_RULE, "").search(/\b(sir|ma'am|madam|gentleman|lady)\b/i) === -1,
+  "prohibition strip keeps a positive instruction to use a gendered form",
+  stripAddressProhibitions('Address the owner as "sir" and mean it.').search(/\bsir\b/i) !== -1,
+);
+check(
+  "no title means no gendered address anywhere outside the prohibitions",
+  stripAddressProhibitions(untitled).search(/\b(sir|ma'am|madam|gentleman|lady)\b/i) === -1,
+  stripAddressProhibitions(untitled).match(/.{0,60}\b(sir|ma'am|madam|gentleman|lady)\b.{0,60}/i)?.[0] || "",
 );
 
 const named = systemPromptFor("Prism", "Prism", null, {

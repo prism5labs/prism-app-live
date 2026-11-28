@@ -102,7 +102,7 @@ check("store shows Satellite", text("#view").includes("Satellite"));
 check("store shows a Spark", text("#view").includes("Morning Briefing"));
 check("store shows Upkeep card", text("#view").includes("Upkeep"));
 check("store has buy links", (window.document.querySelectorAll('#view a[href*="buy.stripe.com"]').length || 0) >= 40, `found ${window.document.querySelectorAll('#view a[href*="buy.stripe.com"]').length}`);
-check("store shows Photon grid", text("#view").includes("Meet the Photons"));
+check("store shows Supernova roster", text("#view").includes("Meet the Supernovas"));
 check("store toggle present", !!window.document.querySelector('[data-action="variant"]'));
 check("store shows redeem box", !!window.document.querySelector("#redeem-form"));
 
@@ -147,27 +147,65 @@ await waitFor(
   8000,
 );
 check("redeem unlocks unlimited chat", window.document.querySelector(".meter-line")?.textContent === "Unlimited chat");
-check("redeem shows owned list", text("#view").includes("Prism — Photon"));
+check("redeem shows owned list", text("#view").includes("Supernova Prism"));
 
-// Back to Chat: the Photons should now be listed and tappable, and so
-// should the Atoms (Atom chat: an owned Atom opens the same thread view).
+// Back to Chat: the ruled homepage (Neil, Nov 28, 2026, shipped in
+// v89 and still the design in v92) carries NO roster. The vending
+// machines that paraded every owned Photon and Atom on the front are
+// gone; an owner gets one plain "Your Faces" card pointing at the
+// Store, where each Face is presented one by one. Chatting now starts
+// from there: Store machine -> the Face's character card -> its
+// "Start chatting" button.
 const chatBtn = [...window.document.querySelectorAll("#nav .nav-btn")].find(
   (b) => b.textContent === "Chat",
 ) as HTMLElement;
 chatBtn.click();
-await waitFor(() => window.document.querySelectorAll("#view .photon-card[data-photon]").length === 12);
-check("chat lists all 12 owned Photons", window.document.querySelectorAll("#view .photon-card[data-photon]").length === 12, `found ${window.document.querySelectorAll("#view .photon-card[data-photon]").length}`);
-check("chat lists all 12 owned Atoms", window.document.querySelectorAll("#view .photon-card[data-atom]").length === 12, `found ${window.document.querySelectorAll("#view .photon-card[data-atom]").length}`);
-
-// Open an Atom thread and send a message: the same thread view a
-// Photon uses, with the Atom's own intro, and no customization detour.
-const mabelCard = [...window.document.querySelectorAll("#view .photon-card")].find(
-  (c) => (c as HTMLElement).dataset.atom === "Mabel",
+await waitFor(() => text("#view").includes("Your Faces"));
+check("chat front shows the Your Faces card", text("#view").includes("Your Faces"));
+check(
+  "chat front points at the Store presentation",
+  text("#view").includes("Each Nova and Supernova is presented in the Store, one by one."),
+);
+check("chat front lists no Photon cards", window.document.querySelectorAll("#view .photon-card").length === 0, `found ${window.document.querySelectorAll("#view .photon-card").length}`);
+check("chat front has no roster machines", window.document.querySelectorAll("#view .machine").length === 0, `found ${window.document.querySelectorAll("#view .machine").length}`);
+check("chat front has no Your Supernovas shelf", !text("#view").includes("Your Supernovas"));
+check("chat front has no Your Novas shelf", !text("#view").includes("Your Novas"));
+const meetBtn = [...window.document.querySelectorAll("#view button")].find(
+  (b) => b.textContent === "Meet them in the Store",
 ) as HTMLElement;
-mabelCard.click();
+check("chat front has the Meet them in the Store button", !!meetBtn);
+meetBtn.click();
+await waitFor(() => text("#view").includes("Meet the Supernovas"));
+check("meet button lands in the Store", text("#view").includes("Meet the Supernovas"));
+check(
+  "store machine presents all 12 Supernovas",
+  window.document.querySelectorAll('#view .machine[data-machine="store-supernovas"] .machine-panel').length === 12,
+  `found ${window.document.querySelectorAll('#view .machine[data-machine="store-supernovas"] .machine-panel').length}`,
+);
+
+// Open an Atom thread and send a message, by the ruled route: switch
+// the Store to the Personal side, open Mabel's character card from
+// the Novas machine's tray, and use its Start chatting button. The
+// thread is the same view a Photon uses, with the Atom's own intro,
+// and no customization detour.
+const personalBtn = window.document.querySelector('#view [data-action="side-pick"][data-side="personal"]') as HTMLElement;
+personalBtn.click();
+await waitFor(() => text("#view").includes("Meet the Novas"));
+check("store personal side shows the Novas roster", text("#view").includes("Meet the Novas"));
+check(
+  "store machine presents all 12 Novas",
+  window.document.querySelectorAll('#view .machine[data-machine="store-novas"] .machine-panel').length === 12,
+  `found ${window.document.querySelectorAll('#view .machine[data-machine="store-novas"] .machine-panel').length}`,
+);
+const mabelPortrait = window.document.querySelector('#view [data-action="atom-info"][data-atom="Mabel"]') as HTMLElement;
+mabelPortrait.click();
+await waitFor(() => (window.document.querySelector("#card-modal")?.textContent || "").includes("Start chatting"));
+check("atom character card offers Start chatting", (window.document.querySelector("#card-modal")?.textContent || "").includes("Start chatting"));
+const atomChatBtn = window.document.querySelector('#card-modal [data-action="card-chat-atom"][data-atom="Mabel"]') as HTMLElement;
+atomChatBtn.click();
 await waitFor(() => !!window.document.querySelector("#chat-form"));
 check("atom thread view opens", !!window.document.querySelector("#chat-form"));
-check("atom thread shows the Atom intro", text("#view").includes("I keep your personal inbox in order"));
+check("atom thread shows the Atom intro", text("#view").includes("I keep your inbox sorted"));
 const atomInput = window.document.querySelector("#chat-input") as HTMLInputElement;
 atomInput.value = "Hello from the render test";
 const atomForm = window.document.querySelector("#chat-form") as HTMLFormElement;
@@ -176,13 +214,26 @@ await waitFor(() => text("#view").includes("Mock reply"), 8000);
 check("atom chat reply renders in thread", text("#view").includes("Mock reply"));
 const backBtn = window.document.querySelector('[data-action="back-to-front"]') as HTMLElement;
 backBtn.click();
-await waitFor(() => window.document.querySelectorAll("#view .photon-card[data-photon]").length === 12);
+await waitFor(() => text("#view").includes("Your Faces"));
+check("back from a thread returns to the roster-free front", text("#view").includes("Your Faces") && window.document.querySelectorAll("#view .photon-card").length === 0);
 
-// Open a Photon thread and send a message (mock brain is running).
-const prismCard = [...window.document.querySelectorAll("#view .photon-card")].find(
-  (c) => (c as HTMLElement).dataset.photon === "Prism",
+// Open a Photon thread and send a message (mock brain is running),
+// by the same ruled route: Meet them in the Store, back to the
+// Business side, Prism's character card, Start chatting.
+const meetBtn2 = [...window.document.querySelectorAll("#view button")].find(
+  (b) => b.textContent === "Meet them in the Store",
 ) as HTMLElement;
-prismCard.click();
+meetBtn2.click();
+await waitFor(() => text("#view").includes("Meet the Novas") || text("#view").includes("Meet the Supernovas"));
+const businessBtn = window.document.querySelector('#view [data-action="side-pick"][data-side="business"]') as HTMLElement;
+businessBtn.click();
+await waitFor(() => text("#view").includes("Meet the Supernovas"));
+const prismPortrait = window.document.querySelector('#view [data-action="photon-info"][data-photon="Prism"]') as HTMLElement;
+prismPortrait.click();
+await waitFor(() => (window.document.querySelector("#card-modal")?.textContent || "").includes("Start chatting"));
+check("photon character card offers Start chatting", (window.document.querySelector("#card-modal")?.textContent || "").includes("Start chatting"));
+const prismChatBtn = window.document.querySelector('#card-modal [data-action="card-chat"][data-photon="Prism"]') as HTMLElement;
+prismChatBtn.click();
 // First time with a Photon, the app offers the customization steps
 // before chat: skip them all, then the thread opens.
 await waitFor(() => !!window.document.querySelector('[data-action="custom-skip-all"]'));
@@ -211,3 +262,8 @@ check("meter still unlimited after a chat", window.document.querySelector(".mete
 
 check("no console errors from the app", errors.length === 0, errors.join(" | ").slice(0, 500));
 console.log("done");
+// Exit explicitly: the app bundle's own timers (kept alive inside the
+// jsdom window) would otherwise hold this process open after "done",
+// so a passing run never returned. The exit code still carries every
+// check() failure above.
+process.exit(process.exitCode || 0);
