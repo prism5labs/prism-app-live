@@ -640,7 +640,7 @@ textarea { width: 100%; resize: vertical; }
      the portrait as it folds. */
   max-height: 200px;
   overflow: hidden;
-  transition: max-height var(--t-panel) var(--ease), padding var(--t-panel) var(--ease), opacity var(--t-panel) var(--ease);
+  transition: max-height var(--t-panel) var(--ease), padding var(--t-panel) var(--ease), opacity var(--t-panel) var(--ease), margin-top var(--t-panel) var(--ease);
 }
 .thread-hero .portrait {
   width: 160px;
@@ -1245,10 +1245,17 @@ html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
    every pixel the furniture gives up. */
 html.kb-open body.is-thread .thread-hero {
   max-height: 0;
+  margin-top: 0;
   padding-top: 0;
   padding-bottom: 0;
   opacity: 0;
   pointer-events: none;
+}
+/* The letter sheet's vertical margins are air the conversation
+   needs more than the framing does, while the keyboard is up. */
+html.kb-open body.is-thread .messages {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 html.kb-open body.is-thread .thread-head {
   padding-top: 8px;
