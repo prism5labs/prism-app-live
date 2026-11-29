@@ -92,6 +92,18 @@ CREATE TABLE IF NOT EXISTS signin_starts (
   origin TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+-- Download intents (Nov 28, 2026 — Neil's order: "you have to create
+-- an account in order to download"). The website's app downloads are
+-- gated: /api/download/start mints a throwaway device account id and
+-- records which app it wants, then rides the ordinary Google sign-in.
+-- The callback finds the intent and hands the browser a one-time
+-- session token for the file route instead of the usual return. A row
+-- lives 30 minutes and is spent on first read.
+CREATE TABLE IF NOT EXISTS download_intents (
+  device_account_id TEXT PRIMARY KEY,
+  app TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS account_perks (
   account_id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
@@ -480,6 +492,33 @@ export function takeSigninStart(deviceAccountId: string): string | null {
   db.query(`DELETE FROM signin_starts WHERE device_account_id = ?`).run(deviceAccountId);
   if (Date.now() - new Date(row.created_at).getTime() > SIGNIN_START_TTL_MS) return null;
   return row.origin;
+}
+
+// --- Download intents: a website download waiting on its sign-in ---
+const DOWNLOAD_INTENT_TTL_MS = 30 * 60 * 1000;
+
+export function recordDownloadIntent(deviceAccountId: string, app: string): void {
+  db.query(`DELETE FROM download_intents WHERE created_at < ?`).run(
+    new Date(Date.now() - DOWNLOAD_INTENT_TTL_MS).toISOString(),
+  );
+  db.query(
+    `INSERT INTO download_intents (device_account_id, app, created_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(device_account_id) DO UPDATE SET app = excluded.app, created_at = excluded.created_at`,
+  ).run(deviceAccountId, app, new Date().toISOString());
+}
+
+// Take the pending download intent for a device id, if one is still
+// fresh. Consumed on first read, so a later sign-in is never steered
+// by an old download click.
+export function takeDownloadIntent(deviceAccountId: string): string | null {
+  const row = db
+    .query(`SELECT app, created_at FROM download_intents WHERE device_account_id = ?`)
+    .get(deviceAccountId) as { app: string; created_at: string } | null;
+  if (!row) return null;
+  db.query(`DELETE FROM download_intents WHERE device_account_id = ?`).run(deviceAccountId);
+  if (Date.now() - new Date(row.created_at).getTime() > DOWNLOAD_INTENT_TTL_MS) return null;
+  return row.app;
 }
 
 export function lookupSigninLink(deviceAccountId: string): string | null {

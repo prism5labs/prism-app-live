@@ -1,0 +1,126 @@
+// Download gate test (Nov 28, 2026): the website's APK downloads
+// require a Google-linked account. Boots the real server against a
+// temp DATA_DIR with dummy Google credentials (the sign-in START only
+// builds a URL; no Google call happens), seeds one Google-linked
+// account and one anonymous account through the server's own auth
+// module, and checks the routes end to end.
+//
+// Run: bun test/download-gate.ts  (prints DOWNLOAD GATE PASS)
+
+import { mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const PORT = 4731;
+const BASE = `http://127.0.0.1:${PORT}`;
+const dataDir = mkdtempSync(join(tmpdir(), "prism-dl-gate-"));
+
+let failures = 0;
+function check(name: string, ok: boolean, extra = "") {
+  console.log(`${ok ? "ok" : "FAIL"}: ${name}${extra ? ` (${extra})` : ""}`);
+  if (!ok) failures++;
+}
+
+// --- Seed: one Google-linked account + session, one anonymous
+// account + session, written by the server's own auth module in a
+// short-lived process so the DB file is free before the server boots.
+const seed = Bun.spawnSync(
+  [
+    "bun",
+    "-e",
+    `
+    const auth = await import(${JSON.stringify(join(process.cwd(), "src/server/auth.ts"))});
+    const linked = auth.linkGoogleIdentity(
+      "dlseedlinked1",
+      { sub: "sub-dl-test", email: "buyer@example.com", name: "Buyer" },
+      null,
+    );
+    const tokenLinked = auth.createSigninSession(linked.accountId, false);
+    const tokenAnon = auth.createSigninSession("dlseedanon123", false);
+    console.log(JSON.stringify({ tokenLinked, tokenAnon }));
+    `,
+  ],
+  { env: { ...process.env, DATA_DIR: dataDir }, stdout: "pipe", stderr: "pipe" },
+);
+if (seed.exitCode !== 0) {
+  console.error("seed failed:", seed.stderr.toString());
+  process.exit(1);
+}
+const { tokenLinked, tokenAnon } = JSON.parse(seed.stdout.toString().trim().split("\n").pop()!);
+
+// --- Boot the real server.
+const server = Bun.spawn(["bun", "src/server.ts"], {
+  env: {
+    ...process.env,
+    DATA_DIR: dataDir,
+    PORT: String(PORT),
+    GOOGLE_CLIENT_ID: "dummy-client-id",
+    GOOGLE_CLIENT_SECRET: "dummy-client-secret",
+    GOOGLE_REDIRECT_URI: `${BASE}/api/oauth/google/callback`,
+    APP_URL: BASE,
+  },
+  stdout: "pipe",
+  stderr: "pipe",
+});
+
+async function waitUp(): Promise<boolean> {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const r = await fetch(`${BASE}/api/download/nova`, { redirect: "manual" });
+      if (r.status === 401) return true;
+    } catch {}
+    await Bun.sleep(200);
+  }
+  return false;
+}
+
+try {
+  check("server boots", await waitUp());
+
+  // Start route: a valid app rides to Google sign-in.
+  const start = await fetch(`${BASE}/api/download/start?app=nova`, { redirect: "manual" });
+  const loc = start.headers.get("location") || "";
+  check("start redirects to Google", start.status === 302 && loc.includes("accounts.google.com"), `status ${start.status}`);
+  check("start state is a sign-in state", decodeURIComponent(loc).includes(":signin"));
+
+  // Start route: unknown app refused.
+  const bogus = await fetch(`${BASE}/api/download/start?app=bogus`, { redirect: "manual" });
+  check("start refuses unknown app", bogus.status === 400, `status ${bogus.status}`);
+
+  // File route: no session -> sign-in page, no bytes.
+  const bare = await fetch(`${BASE}/api/download/nova`, { redirect: "manual" });
+  const bareBody = await bare.text();
+  check("bare download refused", bare.status === 401 && bareBody.includes("Sign in"), `status ${bare.status}`);
+
+  // File route: garbage session -> refused.
+  const garbage = await fetch(`${BASE}/api/download/nova?session=nope`, { redirect: "manual" });
+  check("garbage session refused", garbage.status === 401, `status ${garbage.status}`);
+
+  // File route: a session for an account with NO Google identity -> refused.
+  const anon = await fetch(`${BASE}/api/download/nova?session=${tokenAnon}`, { redirect: "manual" });
+  check("anonymous account refused", anon.status === 401, `status ${anon.status}`);
+
+  // File route: a session for a Google-linked account -> the APK.
+  const good = await fetch(`${BASE}/api/download/nova?session=${tokenLinked}`, { redirect: "manual" });
+  const bytes = new Uint8Array(await good.arrayBuffer());
+  const want = statSync(join(process.cwd(), "downloads", "nova.apk")).size;
+  check("linked account downloads", good.status === 200, `status ${good.status}`);
+  check(
+    "served bytes are the APK",
+    bytes.length === want && bytes[0] === 0x50 && bytes[1] === 0x4b,
+    `${bytes.length} of ${want} bytes`,
+  );
+  check(
+    "content type is the APK type",
+    (good.headers.get("content-type") || "").includes("application/vnd.android.package-archive"),
+  );
+
+  // The token is one-time: reuse is refused.
+  const reuse = await fetch(`${BASE}/api/download/nova?session=${tokenLinked}`, { redirect: "manual" });
+  check("session token is one-time", reuse.status === 401, `status ${reuse.status}`);
+} finally {
+  server.kill();
+}
+
+console.log(failures === 0 ? "DOWNLOAD GATE PASS" : `DOWNLOAD GATE FAIL (${failures})`);
+process.exit(failures === 0 ? 0 : 1);

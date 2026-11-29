@@ -158,6 +158,8 @@ import {
   recoverSignin,
   recordSigninStart,
   takeSigninStart,
+  recordDownloadIntent,
+  takeDownloadIntent,
   authStatus,
   getPerk,
   getBackstories,
@@ -231,6 +233,35 @@ function decisionPage(title: string, line: string): Response {
 // installed app (display-mode standalone), it continues on its own
 // with no tap. The page is self-contained on purpose: it must work in
 // a bare tab with no app code loaded.
+// The gated website downloads: slug -> file in the private
+// downloads/ directory (never served statically). See the
+// /api/download routes below.
+const DOWNLOAD_APPS: Record<string, string> = {
+  prism: "prism.apk",
+  nova: "nova.apk",
+  supernova: "supernova.apk",
+  loremaster: "loremaster.apk",
+};
+
+const DOWNLOAD_APP_NAMES: Record<string, string> = {
+  prism: "Prism 5",
+  nova: "Nova",
+  supernova: "Supernova",
+  loremaster: "Loremaster",
+};
+
+// The page a bare or stale download link lands on: no file, just the
+// way in. Self-contained like the OAuth return page — it must work in
+// a bare tab with no app code loaded.
+function downloadSigninPage(app: string): Response {
+  const name = DOWNLOAD_APP_NAMES[app] || "the app";
+  const start = `/api/download/start?app=${encodeURIComponent(app)}`;
+  return new Response(
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to download</title><style>body{font-family:Georgia,serif;background:#FFF3DC;color:#0F5257;text-align:center;padding:48px 20px}h1{font-size:28px}p{font-size:17px;line-height:1.5;max-width:420px;margin:0 auto}a.btn{display:inline-block;margin-top:28px;padding:16px 36px;background:#D62828;color:#FFF3DC;font-size:20px;text-decoration:none;border-radius:12px}</style></head><body><h1>Sign in to download ${name}</h1><p>Downloads are for account holders. Sign in with Google — or create your free account on the same step — and the download starts right after.</p><a class="btn" href="${start}">Sign in and download</a></body></html>`,
+    { status: 401, headers: { "content-type": "text/html; charset=utf-8" } },
+  );
+}
+
 function oauthReturnPage(url: URL): Response {
   const session = url.searchParams.get("session") || "";
   const ok = url.searchParams.get("status") === "ok" && session.length > 0;
@@ -1372,6 +1403,20 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       // app window. No start recorded (an old link, a direct hit):
       // keep the previous direct redirect.
       const deviceAccountId = state.split(":")[0] || "";
+      // A website download rides this same sign-in (Nov 28, 2026):
+      // /api/download/start recorded an intent for this device id.
+      // Send the browser straight to the file route carrying the
+      // one-time session token; the route spends it and serves the
+      // APK. No intent, no steering — ordinary sign-ins never see this.
+      if (r.ok) {
+        const dlApp = takeDownloadIntent(deviceAccountId);
+        if (dlApp) {
+          return Response.redirect(
+            `${base}/api/download/${dlApp}?session=${encodeURIComponent(r.sessionToken)}`,
+            302,
+          );
+        }
+      }
       const startOrigin = takeSigninStart(deviceAccountId);
       if (startOrigin) {
         const dest = r.ok
@@ -1401,6 +1446,56 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       ? `${base}/?tab=connected&gmail=connected`
       : `${base}/?tab=connected&gmail=error`;
     return Response.redirect(dest, 302);
+  }
+
+  // --- Website app downloads, gated by account (Nov 28, 2026) ---
+  // Neil's order: "you have to create an account in order to
+  // download." The APKs live in this service's private downloads/
+  // directory — not in public/, and no longer on the static website —
+  // so no anonymous route to the bytes exists. The website's Download
+  // button lands on /api/download/start, which mints a throwaway
+  // device account id, records the intent, and rides the ordinary
+  // Google sign-in (which creates or links the account). The sign-in
+  // callback sees the intent and redirects to /api/download/<app>
+  // carrying the one-time session token; that route spends the
+  // token, confirms the account is Google-linked, and serves the
+  // file once. A bare hit on the file route gets a sign-in page.
+  if (path === "/api/download/start" && method === "GET") {
+    const app = (url.searchParams.get("app") || "").toLowerCase();
+    if (!DOWNLOAD_APPS[app]) return bad("unknown app", 400);
+    const accountId = `dl${crypto.randomUUID().replace(/-/g, "")}`;
+    getOrCreateAccount(accountId);
+    recordDownloadIntent(accountId, app);
+    const u = authUrlSignin(accountId);
+    if (!u) {
+      return json({
+        ok: false,
+        error: "google_not_configured",
+        message:
+          "Google sign-in isn't set up on this server yet, so downloads can't check accounts. Try again later.",
+      });
+    }
+    return Response.redirect(u, 302);
+  }
+
+  if (path.startsWith("/api/download/") && method === "GET") {
+    const app = path.slice("/api/download/".length).toLowerCase();
+    const file = DOWNLOAD_APPS[app];
+    if (!file) return bad("unknown app", 400);
+    const token = url.searchParams.get("session") || "";
+    const exchanged = token ? exchangeSigninSession(token) : null;
+    if (!exchanged || !authStatus(exchanged.accountId).signedIn) {
+      return downloadSigninPage(app);
+    }
+    const f = Bun.file(`${import.meta.dir}/../downloads/${file}`);
+    if (!(await f.exists())) return bad("download unavailable", 404);
+    return new Response(f, {
+      headers: {
+        "content-type": "application/vnd.android.package-archive",
+        "content-disposition": `attachment; filename="${file}"`,
+        "cache-control": "private, no-store",
+      },
+    });
   }
 
   // GET /api/oauth/google/start-signin?accountId — begin an app
