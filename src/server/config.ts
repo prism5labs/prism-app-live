@@ -71,6 +71,20 @@ export const config = {
   // Stripe (step 10): the webhook signing secret (whsec_...). The webhook
   // secret alone proves an event came from Stripe; no Stripe API key.
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || "",
+  // Chat rate limits (Stage 3, Nov 30, 2026): the abuse ceiling, per
+  // account — 60 chats an hour, 300 a day, the same figures Nova and
+  // Supernova run. Separate from the ownership meter (300 chats a
+  // month for accounts without Upkeep, in db.ts): the meter is the
+  // entitlement rule, these limits are the abuse ceiling, and a normal
+  // owner's day reaches neither. Env-overridable for tests and
+  // incidents. Owner accounts (OWNER_EMAILS) are exempt and uncounted.
+  chatHourlyLimit: Number(process.env.CHAT_HOURLY_LIMIT || 60),
+  chatDailyLimit: Number(process.env.CHAT_DAILY_LIMIT || 300),
+  // Referral reward (ruled Nov 30, 2026): $10 of credit per paying
+  // referral, credited to the inviter when a referred account becomes
+  // a verified paying customer — the same figure Nova and Supernova
+  // carry, for programme consistency. Recorded in cents.
+  referralRewardCents: 1000,
 };
 
 export type BrainProvider = "anthropic" | "gemini" | "none";

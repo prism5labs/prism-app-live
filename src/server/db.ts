@@ -4,7 +4,7 @@
 // redeploys or restarts. That is the known free-tier limit, same as before.
 
 import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "./config";
 import { PHOTON_NAMES } from "../shared/photons";
@@ -193,6 +193,74 @@ CREATE TABLE IF NOT EXISTS thread_notes (
   note TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (account_id, name)
+);
+-- Structured memory facts (Stage 3, Nov 30, 2026): short facts the
+-- assistant remembers about the owner, saved in chat (the remember
+-- tool) or in Settings → Memory in You. One row per fact; the owner
+-- can see and delete every one. Caps: 200 facts per account, 280
+-- characters per fact — the same discipline Nova and Supernova run.
+-- Distinct from imported_memory above: that is whole files the owner
+-- brought from another AI; these are single facts, stated here.
+CREATE TABLE IF NOT EXISTS memory_facts (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'chat',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memory_facts_account ON memory_facts (account_id, created_at);
+-- Invites and referrals (Stage 3, Nov 30, 2026): the machinery Nova
+-- and Supernova got in Stage 1 of the capability-parity programme. An
+-- invite is an email the owner sent from You → Invites; attribution
+-- matches a new account to an invite by email (at Google sign-in) or
+-- by referral code (claimed from the invite link). The referral code
+-- has its own table so it moves with the account on migration.
+CREATE TABLE IF NOT EXISTS referral_codes (
+  account_id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  invitee_email TEXT NOT NULL,
+  invitee_name TEXT,
+  code TEXT NOT NULL,
+  sent_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invites_account ON invites (account_id, sent_at);
+CREATE INDEX IF NOT EXISTS idx_invites_email ON invites (invitee_email);
+CREATE TABLE IF NOT EXISTS referral_attributions (
+  invitee_account_id TEXT PRIMARY KEY,
+  inviter_account_id TEXT NOT NULL,
+  invitee_email TEXT,
+  code TEXT,
+  created_at TEXT NOT NULL
+);
+-- Referral credit (ruled Nov 30, 2026): $10 per paying referral,
+-- recorded when a referred account's first verified payment lands.
+-- One row per referred account (ref_account_id), so a second payment
+-- can never credit twice. The balance is the sum of the rows.
+CREATE TABLE IF NOT EXISTS referral_credits (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  ref_account_id TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_referral_credits_account ON referral_credits (account_id, created_at);
+-- Chat rate-limit counters (Stage 3, Nov 30, 2026): one row per
+-- account per bucket — "h:<hour>" and "d:<day>", UTC — counting chat
+-- sends against the abuse ceiling (60/hour, 300/day; see config).
+-- Separate from the meter on accounts (300 chats a month without
+-- Upkeep): the meter is the entitlement rule, this is the ceiling.
+CREATE TABLE IF NOT EXISTS chat_usage (
+  account_id TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (account_id, bucket)
 );
 `);
 
@@ -1673,6 +1741,450 @@ export function markRequestSent(accountId: string, id: string): void {
     accountId,
     id,
   );
+}
+
+// --- Structured memory facts (Stage 3, Nov 30, 2026) ---
+// The same semantics Nova and Supernova run: a fact is one short
+// statement about the owner, deduplicated on its normalized text,
+// capped at 200 facts of 280 characters. The owner sees and deletes
+// every fact in You → Memory; the brain saves and removes them with
+// the remember / forget tools. Facts ride into the chat system prompt
+// as the owner's own statements (see personas.ts).
+
+export type MemoryFact = {
+  id: string;
+  text: string;
+  source: "chat" | "settings";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const MAX_FACTS = 200;
+export const MAX_FACT_CHARS = 280;
+
+function normalizeFactText(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[.!?,;:]+$/, "");
+}
+
+function cleanFactText(text: string): string {
+  return String(text || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_FACT_CHARS);
+}
+
+function rowToFact(row: any): MemoryFact {
+  return {
+    id: row.id,
+    text: row.text,
+    source: row.source === "settings" ? "settings" : "chat",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function listFacts(accountId: string): MemoryFact[] {
+  const rows = db
+    .query(`SELECT * FROM memory_facts WHERE account_id = ? ORDER BY created_at ASC, id ASC`)
+    .all(accountId) as any[];
+  return rows.map(rowToFact);
+}
+
+export function publicFacts(accountId: string): MemoryFact[] {
+  return listFacts(accountId);
+}
+
+export function addFact(
+  accountId: string,
+  rawText: string,
+  source: "chat" | "settings",
+): { fact: MemoryFact | null; duplicate: boolean; capped: boolean } {
+  const text = cleanFactText(rawText);
+  if (!text) return { fact: null, duplicate: false, capped: false };
+  const facts = listFacts(accountId);
+  const norm = normalizeFactText(text);
+  const existing = facts.find((f) => normalizeFactText(f.text) === norm);
+  if (existing) return { fact: existing, duplicate: true, capped: facts.length >= MAX_FACTS };
+  if (facts.length >= MAX_FACTS) return { fact: null, duplicate: false, capped: true };
+  const now = new Date().toISOString();
+  const id = `mem_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  db.query(
+    `INSERT INTO memory_facts (id, account_id, text, source, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, accountId, text, source, now, now);
+  const row = db.query(`SELECT * FROM memory_facts WHERE id = ?`).get(id) as any;
+  return { fact: rowToFact(row), duplicate: false, capped: false };
+}
+
+export function deleteFact(accountId: string, id: string): boolean {
+  const info = db
+    .query(`DELETE FROM memory_facts WHERE account_id = ? AND id = ?`)
+    .run(accountId, id);
+  return info.changes > 0;
+}
+
+// Forget by description: an exact normalized match wins; otherwise a
+// single fact containing the words is removed; several matches remove
+// nothing and say so, so the owner can be more specific.
+export function forgetFact(
+  accountId: string,
+  query: string,
+): { removed: MemoryFact | null; ambiguous: boolean } {
+  const q = normalizeFactText(String(query || ""));
+  if (!q) return { removed: null, ambiguous: false };
+  const facts = listFacts(accountId);
+  const exact = facts.find((f) => normalizeFactText(f.text) === q);
+  if (exact) {
+    deleteFact(accountId, exact.id);
+    return { removed: exact, ambiguous: false };
+  }
+  const partial = facts.filter((f) => normalizeFactText(f.text).includes(q));
+  if (partial.length === 1) {
+    deleteFact(accountId, partial[0].id);
+    return { removed: partial[0], ambiguous: false };
+  }
+  if (partial.length > 1) return { removed: null, ambiguous: true };
+  return { removed: null, ambiguous: false };
+}
+
+// --- Invites, referrals, and referral credit (Stage 3, Nov 30, 2026) ---
+
+export type Invite = {
+  id: string;
+  inviteeEmail: string;
+  inviteeName: string | null;
+  code: string;
+  sentAt: string;
+};
+
+export type ReferralAttribution = {
+  inviterAccountId: string;
+  inviteeAccountId: string;
+  inviteeEmail: string | null;
+  code: string | null;
+  createdAt: string;
+};
+
+export function ensureReferralCode(accountId: string): string {
+  const row = db
+    .query(`SELECT code FROM referral_codes WHERE account_id = ?`)
+    .get(accountId) as { code: string } | null;
+  if (row) return row.code;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code =
+      "PRISM-" +
+      crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+    try {
+      db.query(
+        `INSERT INTO referral_codes (account_id, code, created_at) VALUES (?, ?, ?)`,
+      ).run(accountId, code, new Date().toISOString());
+      return code;
+    } catch {
+      // Code collision (astronomically unlikely): draw again.
+    }
+  }
+  // Practically unreachable; fall back to the account-derived code.
+  const fallback = "PRISM-" + accountId.replace(/[^A-Za-z0-9]/g, "").slice(-8).toUpperCase();
+  db.query(
+    `INSERT OR IGNORE INTO referral_codes (account_id, code, created_at) VALUES (?, ?, ?)`,
+  ).run(accountId, fallback, new Date().toISOString());
+  return fallback;
+}
+
+export function referralCodeOwner(code: string): string | null {
+  const row = db
+    .query(`SELECT account_id FROM referral_codes WHERE code = ?`)
+    .get(String(code || "").trim().toUpperCase()) as { account_id: string } | null;
+  return row ? row.account_id : null;
+}
+
+export function recordInvite(
+  accountId: string,
+  inviteeEmail: string,
+  inviteeName: string | null,
+): Invite {
+  const code = ensureReferralCode(accountId);
+  const now = new Date().toISOString();
+  const id = `inv_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const email = inviteeEmail.trim().toLowerCase();
+  const name = inviteeName ? inviteeName.trim().slice(0, 80) || null : null;
+  db.query(
+    `INSERT INTO invites (id, account_id, invitee_email, invitee_name, code, sent_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, accountId, email, name, code, now);
+  return { id, inviteeEmail: email, inviteeName: name, code, sentAt: now };
+}
+
+export function listInvites(accountId: string): Invite[] {
+  const rows = db
+    .query(`SELECT * FROM invites WHERE account_id = ? ORDER BY sent_at DESC, id DESC`)
+    .all(accountId) as any[];
+  return rows.map((r) => ({
+    id: r.id,
+    inviteeEmail: r.invitee_email,
+    inviteeName: r.invitee_name || null,
+    code: r.code,
+    sentAt: r.sent_at,
+  }));
+}
+
+export function findInviteForEmail(
+  email: string,
+): { inviterAccountId: string; code: string } | null {
+  const row = db
+    .query(
+      `SELECT account_id, code FROM invites WHERE lower(invitee_email) = lower(?)
+       ORDER BY sent_at DESC LIMIT 1`,
+    )
+    .get(email.trim()) as { account_id: string; code: string } | null;
+  return row ? { inviterAccountId: row.account_id, code: row.code } : null;
+}
+
+export function getAttribution(inviteeAccountId: string): ReferralAttribution | null {
+  const row = db
+    .query(`SELECT * FROM referral_attributions WHERE invitee_account_id = ?`)
+    .get(inviteeAccountId) as any;
+  if (!row) return null;
+  return {
+    inviterAccountId: row.inviter_account_id,
+    inviteeAccountId: row.invitee_account_id,
+    inviteeEmail: row.invitee_email || null,
+    code: row.code || null,
+    createdAt: row.created_at,
+  };
+}
+
+// Match a new (or newly signed-in) account to whoever invited it: by
+// email against every invite ever sent, or by a claimed referral
+// code. First match wins and is never rewritten — attribution is
+// recorded once, on both the inviter's referral list and the
+// invitee's record (this row serves both reads).
+export function applyReferralAttribution(
+  inviteeAccountId: string,
+  inviteeEmail: string | null,
+  refCode?: string | null,
+): ReferralAttribution | null {
+  const existing = getAttribution(inviteeAccountId);
+  if (existing) return existing;
+  let inviter: string | null = null;
+  let code: string | null = null;
+  if (inviteeEmail) {
+    const hit = findInviteForEmail(inviteeEmail);
+    if (hit && hit.inviterAccountId !== inviteeAccountId) {
+      inviter = hit.inviterAccountId;
+      code = hit.code;
+    }
+  }
+  if (!inviter && refCode) {
+    const owner = referralCodeOwner(refCode);
+    if (owner && owner !== inviteeAccountId) {
+      inviter = owner;
+      code = String(refCode).trim().toUpperCase();
+    }
+  }
+  if (!inviter) return null;
+  const now = new Date().toISOString();
+  db.query(
+    `INSERT OR IGNORE INTO referral_attributions
+       (invitee_account_id, inviter_account_id, invitee_email, code, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(inviteeAccountId, inviter, inviteeEmail ? inviteeEmail.trim().toLowerCase() : null, code, now);
+  return getAttribution(inviteeAccountId);
+}
+
+export function listReferrals(inviterAccountId: string): (ReferralAttribution & { credited: boolean })[] {
+  const rows = db
+    .query(
+      `SELECT a.*, EXISTS(
+         SELECT 1 FROM referral_credits c
+         WHERE c.account_id = a.inviter_account_id AND c.ref_account_id = a.invitee_account_id
+       ) AS credited
+       FROM referral_attributions a WHERE a.inviter_account_id = ? ORDER BY a.created_at ASC`,
+    )
+    .all(inviterAccountId) as any[];
+  return rows.map((r) => ({
+    inviterAccountId: r.inviter_account_id,
+    inviteeAccountId: r.invitee_account_id,
+    inviteeEmail: r.invitee_email || null,
+    code: r.code || null,
+    createdAt: r.created_at,
+    credited: r.credited === 1,
+  }));
+}
+
+// The $10 referral credit (config.referralRewardCents), issued exactly
+// once per referred account: the ref_account_id check makes a second
+// payment, a webhook redelivery, or a repeat call a no-op.
+export function issueReferralCredit(
+  inviterAccountId: string,
+  referredAccountId: string,
+  amountCents: number,
+): boolean {
+  if (inviterAccountId === referredAccountId) return false;
+  const existing = db
+    .query(
+      `SELECT id FROM referral_credits WHERE account_id = ? AND ref_account_id = ? LIMIT 1`,
+    )
+    .get(inviterAccountId, referredAccountId) as { id: string } | null;
+  if (existing) return false;
+  const id = `cred_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  db.query(
+    `INSERT INTO referral_credits (id, account_id, amount_cents, reason, ref_account_id, created_at)
+     VALUES (?, ?, ?, 'paying_referral', ?, ?)`,
+  ).run(id, inviterAccountId, amountCents, referredAccountId, new Date().toISOString());
+  return true;
+}
+
+export function referralCreditBalanceCents(accountId: string): number {
+  const row = db
+    .query(`SELECT COALESCE(SUM(amount_cents), 0) AS total FROM referral_credits WHERE account_id = ?`)
+    .get(accountId) as { total: number };
+  return row.total || 0;
+}
+
+export function listReferralCredits(accountId: string): {
+  amountCents: number;
+  reason: string;
+  refAccountId: string | null;
+  createdAt: string;
+}[] {
+  const rows = db
+    .query(`SELECT * FROM referral_credits WHERE account_id = ? ORDER BY created_at ASC`)
+    .all(accountId) as any[];
+  return rows.map((r) => ({
+    amountCents: r.amount_cents,
+    reason: r.reason,
+    refAccountId: r.ref_account_id || null,
+    createdAt: r.created_at,
+  }));
+}
+
+// --- Chat rate-limit counters (Stage 3, Nov 30, 2026) ---
+// Increment-then-check, Nova's discipline: the count stands either
+// way, so a sender at the ceiling keeps counting, not resetting. The
+// ceiling is config.chatHourlyLimit per rolling hour bucket and
+// config.chatDailyLimit per day bucket (UTC keys).
+
+export function consumeChatQuota(accountId: string): {
+  limited: boolean;
+  hourCount: number;
+  dayCount: number;
+} {
+  const now = new Date();
+  const hourKey = `h:${now.toISOString().slice(0, 13)}`;
+  const dayKey = `d:${now.toISOString().slice(0, 10)}`;
+  const bump = (bucket: string): number => {
+    const row = db
+      .query(
+        `INSERT INTO chat_usage (account_id, bucket, count) VALUES (?, ?, 1)
+         ON CONFLICT(account_id, bucket) DO UPDATE SET count = count + 1
+         RETURNING count`,
+      )
+      .get(accountId, bucket) as { count: number };
+    return row.count;
+  };
+  const hourCount = bump(hourKey);
+  const dayCount = bump(dayKey);
+  // Prune this account's stale buckets: hours older than two days and
+  // days older than four never count again.
+  const hourCutoff = `h:${new Date(now.getTime() - 48 * 3600_000).toISOString().slice(0, 13)}`;
+  const dayCutoff = `d:${new Date(now.getTime() - 4 * 24 * 3600_000).toISOString().slice(0, 10)}`;
+  db.query(`DELETE FROM chat_usage WHERE account_id = ? AND bucket LIKE 'h:%' AND bucket < ?`).run(
+    accountId,
+    hourCutoff,
+  );
+  db.query(`DELETE FROM chat_usage WHERE account_id = ? AND bucket LIKE 'd:%' AND bucket < ?`).run(
+    accountId,
+    dayCutoff,
+  );
+  return {
+    limited: hourCount > config.chatHourlyLimit || dayCount > config.chatDailyLimit,
+    hourCount,
+    dayCount,
+  };
+}
+
+export function chatUsageCounts(accountId: string): { hourCount: number; dayCount: number } {
+  const now = new Date();
+  const hourKey = `h:${now.toISOString().slice(0, 13)}`;
+  const dayKey = `d:${now.toISOString().slice(0, 10)}`;
+  const read = (bucket: string): number => {
+    const row = db
+      .query(`SELECT count FROM chat_usage WHERE account_id = ? AND bucket = ?`)
+      .get(accountId, bucket) as { count: number } | null;
+    return row ? row.count : 0;
+  };
+  return { hourCount: read(hourKey), dayCount: read(dayKey) };
+}
+
+// --- Daily database backup (Stage 3, Nov 30, 2026) ---
+// One copy of app.db per day beside the live file, newest three kept —
+// the same discipline Nova and Supernova run. Called once at server
+// boot; a no-op when today's copy already exists. The WAL is
+// checkpointed first so the copy is whole.
+
+export function bootBackup(now = new Date()): string | null {
+  const stamp = now.toISOString().slice(0, 10).replace(/-/g, "");
+  const target = join(config.dataDir, `app.db.bak-${stamp}`);
+  try {
+    if (existsSync(target)) return target;
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    copyFileSync(dbPath, target);
+    const backups = readdirSync(config.dataDir)
+      .filter((f) => /^app\.db\.bak-\d{8}$/.test(f))
+      .sort();
+    while (backups.length > 3) {
+      const old = backups.shift() as string;
+      try {
+        unlinkSync(join(config.dataDir, old));
+      } catch {
+        // A copy that will not delete is left; the next boot retries.
+      }
+    }
+    return target;
+  } catch (e) {
+    console.error("boot backup failed:", e);
+    return null;
+  }
+}
+
+// Imported memory for the Download-my-data export: the full rows, with
+// one hard exception — a section carrying the friends-and-family free
+// code never leaves the server, in an export or anywhere else. Rows
+// whose section is the free-code section are dropped, and any row
+// whose content contains the configured code value is dropped with
+// them (belt and braces: the value is the secret, not the label).
+export function importedMemoryForExport(accountId: string): {
+  source: string;
+  title: string;
+  content: string;
+  section: string | null;
+  importedAt: string;
+}[] {
+  const rows = db
+    .query(
+      `SELECT source, title, content, section, imported_at FROM imported_memory
+       WHERE account_id = ? ORDER BY imported_at ASC, id ASC`,
+    )
+    .all(accountId) as any[];
+  return rows
+    .filter((r) => {
+      if (r.section && sectionKind(String(r.section)) === "freecode") return false;
+      if (config.freeCode && typeof r.content === "string" && r.content.includes(config.freeCode))
+        return false;
+      return true;
+    })
+    .map((r) => ({
+      source: r.source,
+      title: r.title,
+      content: r.content,
+      section: r.section || null,
+      importedAt: r.imported_at,
+    }));
 }
 
 // --- Website demo requests (Nov 23, 2026) ---

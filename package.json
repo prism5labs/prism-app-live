@@ -10,6 +10,7 @@
   "private": true,
   "scripts": {
     "build": "bun run build:client",
+    "test": "bun test test/newsletter.test.ts && bun test test/facts.test.ts && bun test test/invites.test.ts && bun test test/hardening.test.ts && bun test/download-gate.ts",
     "build:client": "bun build client/main.ts --outdir public --target browser --minify",
     "dev": "bun --watch src/server.ts",
     "gen-catalog": "bun scripts/gen-catalog.ts",

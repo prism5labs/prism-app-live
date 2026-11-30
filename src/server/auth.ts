@@ -45,7 +45,14 @@
 //     itself. The webhook marks the perk used when a discounted
 //     checkout lands.
 
-import { db, getOrCreateAccount, setUpkeep } from "./db";
+import {
+  db,
+  getOrCreateAccount,
+  setUpkeep,
+  applyReferralAttribution,
+  getAttribution,
+  issueReferralCredit,
+} from "./db";
 import { config, googleConfigured, isOwnerEmail } from "./config";
 import { BACKSTORIES, ATOM_BACKSTORIES, renderBackstory } from "../shared/backstories";
 import { PHOTON_NAMES } from "../shared/photons";
@@ -356,6 +363,20 @@ const MIGRATABLE_TABLES = [
   "account_perks",
   "photon_backstories",
   "atom_backstories",
+  // Stage 3 (Nov 30, 2026): facts, invites, referral state, and the
+  // rate-limit counters move with the account like everything else.
+  // referral_attributions and referral_codes are NOT in this list:
+  // attributions key on the invitee id, not an account_id column, and
+  // the code column is UNIQUE, so the generic insert-select mover
+  // would collide with the source row and lose the code. Both are
+  // moved by hand in migrateAccount.
+  "memory_facts",
+  "invites",
+  "referral_credits",
+  "chat_usage",
+  "pinned_faces",
+  "thread_notes",
+  "nova_settings",
 ];
 
 function moveTable(table: string, fromId: string, toId: string): number {
@@ -397,6 +418,26 @@ export function migrateAccount(fromId: string, toId: string): { moved: number; m
   let moved = 0;
   db.transaction(() => {
     for (const table of MIGRATABLE_TABLES) moved += moveTable(table, fromId, toId);
+    // Referral attributions key on the invitee id and carry the
+    // inviter id as data, so the generic mover cannot see them. Move
+    // both sides by hand: the invitee side with OR IGNORE (the target
+    // account's own attribution wins a clash, the leftover is deleted
+    // with the old account), the inviter side with a plain update.
+    db.query(
+      `UPDATE OR IGNORE referral_attributions SET invitee_account_id = ? WHERE invitee_account_id = ?`,
+    ).run(toId, fromId);
+    db.query(`DELETE FROM referral_attributions WHERE invitee_account_id = ?`).run(fromId);
+    db.query(
+      `UPDATE referral_attributions SET inviter_account_id = ? WHERE inviter_account_id = ?`,
+    ).run(toId, fromId);
+    // Referral code, by hand for the reason above: a plain UPDATE
+    // cannot collide with the source row the way the insert-select
+    // could, and when the target account already has a code, its code
+    // wins and the old one is deleted with the old account.
+    db.query(
+      `UPDATE OR IGNORE referral_codes SET account_id = ? WHERE account_id = ?`,
+    ).run(toId, fromId);
+    db.query(`DELETE FROM referral_codes WHERE account_id = ?`).run(fromId);
     if (from && to) {
       const createdAt = from.created_at < to.created_at ? from.created_at : to.created_at;
       const customName = to.custom_name || from.custom_name || null;
@@ -542,6 +583,33 @@ export function recoverSignin(deviceAccountId: string): string | null {
   return accountId;
 }
 
+// --- Referral attribution at sign-in (Stage 3, Nov 30, 2026) ---
+// Signing in is the moment an account gains an email, so it is the
+// moment an invite can match it. Attribution itself never breaks a
+// sign-in: any failure is logged and swallowed. When the account has
+// already paid (it bought before it ever signed in), the inviter's
+// $10 credit is issued here too — the conversion is complete the
+// moment attribution and a verified payment first coexist.
+function noteReferralOnSignin(accountId: string, email: string): void {
+  try {
+    applyReferralAttribution(accountId, email);
+    const attribution = getAttribution(accountId);
+    if (!attribution) return;
+    const paid = db
+      .query(`SELECT COUNT(*) AS n FROM stripe_payments WHERE account_id = ?`)
+      .get(accountId) as { n: number } | null;
+    if (paid && paid.n > 0) {
+      issueReferralCredit(
+        attribution.inviterAccountId,
+        accountId,
+        config.referralRewardCents,
+      );
+    }
+  } catch (e) {
+    console.error("referral attribution at sign-in failed:", e);
+  }
+}
+
 // --- Link a Google identity to a Prism account ---
 //
 // The device account id becomes the permanent account id when the
@@ -577,6 +645,7 @@ export function linkGoogleIdentity(
     // Owner grant: an owner signing in gets Upkeep free, so the app
     // can be tested with the upgraded features. A re-sign-in re-grants.
     if (isOwnerEmail(identity.email)) setUpkeep(accountId, true);
+    noteReferralOnSignin(accountId, identity.email);
     recordSigninLink(deviceAccountId, accountId);
     return { accountId, isNew: false, migrated };
   }
@@ -598,6 +667,7 @@ export function linkGoogleIdentity(
   createAtomBackstories(deviceAccountId);
   // Owner grant: see the existing-identity branch above.
   if (isOwnerEmail(identity.email)) setUpkeep(deviceAccountId, true);
+  noteReferralOnSignin(deviceAccountId, identity.email);
   recordSigninLink(deviceAccountId, deviceAccountId);
   return { accountId: deviceAccountId, isNew: true, migrated: 0 };
 }
@@ -679,4 +749,77 @@ export async function handleSigninCallback(
     console.error("App sign-in callback failed:", e);
     return { ok: false, error: "oauth_failed" };
   }
+}
+
+// --- The account's Google identity row, tokens included (Stage 3) ---
+// Server-side only: the refresh token is used for the revoke on
+// account deletion and never leaves this module.
+
+export function getGoogleIdentityRow(
+  accountId: string,
+): { sub: string; email: string; name: string | null; refreshToken: string | null } | null {
+  const row = db
+    .query(
+      `SELECT google_sub, email, name, refresh_token FROM google_identities WHERE account_id = ?`,
+    )
+    .get(accountId) as
+    | { google_sub: string; email: string; name: string | null; refresh_token: string | null }
+    | null;
+  if (!row) return null;
+  return {
+    sub: row.google_sub,
+    email: row.email,
+    name: row.name,
+    refreshToken: row.refresh_token,
+  };
+}
+
+// --- Delete my account (Stage 3, Nov 30, 2026) ---
+// The whole account, gone: the Google grant is revoked first (best
+// effort — a network failure never blocks the deletion), then every
+// row keyed by this account id is deleted in one transaction. The
+// sweep enumerates the schema itself, the same technique migrateAccount
+// uses, so a table added later is deleted too instead of being
+// forgotten. Referral attributions where this account was the INVITEE
+// are deleted as well; attributions where it was the inviter stay —
+// they are the invitee's record of who brought them, and the credit
+// rows on other accounts are those accounts' data, not this one's.
+
+export async function deleteAccountCompletely(
+  accountId: string,
+): Promise<{ deleted: boolean }> {
+  const identity = getGoogleIdentityRow(accountId);
+  if (identity?.refreshToken) {
+    try {
+      await fetch("https://oauth2.googleapis.com/revoke", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: identity.refreshToken }),
+      });
+    } catch {
+      // Revoke is best effort: the local deletion proceeds regardless.
+    }
+  }
+  db.transaction(() => {
+    const tables = db
+      .query(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
+      )
+      .all() as { name: string }[];
+    for (const { name } of tables) {
+      if (name === "accounts") continue;
+      const cols = (
+        db.query(`PRAGMA table_info("${name}")`).all() as { name: string }[]
+      ).map((c) => c.name);
+      if (cols.includes("account_id")) {
+        db.query(`DELETE FROM "${name}" WHERE account_id = ?`).run(accountId);
+      }
+      if (cols.includes("device_account_id")) {
+        db.query(`DELETE FROM "${name}" WHERE device_account_id = ?`).run(accountId);
+      }
+    }
+    db.query(`DELETE FROM referral_attributions WHERE invitee_account_id = ?`).run(accountId);
+    db.query(`DELETE FROM accounts WHERE id = ?`).run(accountId);
+  })();
+  return { deleted: true };
 }

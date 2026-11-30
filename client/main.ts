@@ -220,6 +220,19 @@ let memoryParseError = "";
 let stripeStatusData: any = null;
 let stripeLoading = false;
 
+// Structured memory facts (Stage 3): what Prism remembers, loaded
+// with the You tab alongside reminders and push state.
+let factsData: any[] = [];
+
+// Invites and referrals (Stage 3): referral code/link, sent invites,
+// referrals, and the credit balance, loaded with the You tab.
+let invitesData: any = null;
+
+// Delete-my-account two-tap state: the first tap arms the card, the
+// second deletes. Rendering the You tab again disarms nothing — only
+// the cancel tap or a finished delete does.
+let accountDeleteArmed = false;
+
 // ---------- Readability: text size + high contrast ----------
 // Older eyes: text size (Normal / Large / Extra-large) and a
 // high-contrast toggle, set from the Reading card in You, saved on
@@ -2872,6 +2885,99 @@ function renderMemoryImport(): string {
   </div>`;
 }
 
+// ---------- Memory: what Prism remembers (Stage 3) ----------
+// The structured facts: single statements the owner asked to have
+// remembered, in chat ("remember that…") or right here. Every fact is
+// listed, and every one can be deleted — nothing is remembered behind
+// the owner's back. This is the owner's own memory surface, distinct
+// from the imported files above.
+function renderFacts(): string {
+  const rows = factsData
+    .map(
+      (f: any) => `<div class="inbox-msg"><p class="inbox-subject">${esc(f.text || "")}</p>
+        <p class="inbox-meta">${f.source === "settings" ? "Added here" : "Remembered in chat"} · ${esc(fmtDateOnly(f.createdAt || ""))}</p>
+        <button class="btn small" data-action="fact-delete" data-id="${esc(String(f.id))}">Delete</button></div>`,
+    )
+    .join("");
+  return `<div class="card" id="memory-facts"><h3>What Prism remembers</h3>
+    <p class="fine">Facts you asked Prism to remember — your Photons and Atoms read them, and every one is yours to delete. ${factsData.length} of 200.</p>
+    ${rows || `<p class="fine">Nothing remembered yet. Say "remember that…" in a chat, or add a fact here.</p>`}
+    <form id="fact-form" class="row">
+      <input name="text" type="text" maxlength="280" placeholder="A fact to remember…" aria-label="A fact to remember">
+      <button class="btn primary" type="submit">Remember it</button>
+    </form>
+  </div>`;
+}
+
+// ---------- Invites (Stage 3) ----------
+// Your referral link, an invite by email, and the record: who you
+// invited, who joined, and the $10 credit each paying referral earns.
+// The invite also offers a Switchboard connection, the same as the
+// girls' invites do.
+function renderInvites(): string {
+  const inv = invitesData;
+  if (!inv) {
+    return `<div class="card" id="invites"><h3>Invite people</h3>
+    <p class="fine">Loading your invite link…</p></div>`;
+  }
+  const sentRows = (inv.invites || [])
+    .map(
+      (i: any) => `<div class="inbox-msg"><p class="inbox-subject">${esc(i.inviteeName || i.inviteeEmail || "")}</p>
+        <p class="inbox-meta">${esc(i.inviteeEmail || "")} · invited ${esc(fmtDateOnly(i.sentAt || ""))}</p></div>`,
+    )
+    .join("");
+  const referralRows = (inv.referrals || [])
+    .map(
+      (r: any) => `<div class="inbox-msg"><p class="inbox-subject">${esc(r.email || "A new account")}</p>
+        <p class="inbox-meta">Joined ${esc(fmtDateOnly(r.joinedAt || ""))}${r.credited ? " · $10 credit earned" : " · no purchase yet"}</p></div>`,
+    )
+    .join("");
+  const balance = Number(inv.reward?.balanceCents || 0);
+  return `<div class="card" id="invites"><h3>Invite people</h3>
+    <p class="fine">Invite someone to try Prism 5 and connect with you on Switchboard. When a person you invited becomes a paying customer, you earn $10 of referral credit.</p>
+    ${inv.referredBy ? `<p class="fine">You were invited by ${esc(inv.referredBy.name || "a Prism 5 owner")}.</p>` : ""}
+    <label class="field-label">Your invite link
+      <input type="text" readonly value="${esc(inv.referralLink || "")}" aria-label="Your invite link">
+    </label>
+    <p class="fine">Share it anywhere — it carries your referral code, ${esc(inv.referralCode || "")}.</p>
+    <form id="invite-form" class="profile-form">
+      <label class="field-label">Name
+        <input name="name" type="text" maxlength="80" placeholder="Their name">
+      </label>
+      <label class="field-label">Email
+        <input name="email" type="email" placeholder="them@example.com">
+      </label>
+      <button class="btn primary" type="submit">Send invite</button>
+    </form>
+    <p class="fine">Invites go out from your connected Gmail — connect one in Connected if you have not yet.</p>
+    ${sentRows ? `<h4>Invited</h4>${sentRows}` : ""}
+    ${referralRows ? `<h4>Joined from your invites</h4>${referralRows}` : ""}
+    <p class="fine">Referral credit: $${(balance / 100).toFixed(2)}${balance > 0 ? " — earned from the referrals above." : " — none yet."}</p>
+  </div>`;
+}
+
+// ---------- Your data (Stage 3) ----------
+// Download everything, or delete everything. The download carries no
+// tokens, no passwords, and no free code — the server builds it that
+// way. Deleting is two taps and there is no undo: the account, its
+// chats, memory, connections, and purchases all go, and the Google
+// grant is revoked on the way out.
+function renderAccountData(): string {
+  const deleteBlock = accountDeleteArmed
+    ? `<p class="chat-error">Are you sure? This deletes your account and everything in it, for good.</p>
+    <div class="row">
+      <button class="btn primary" data-action="account-delete-confirm">Yes, delete everything</button>
+      <button class="btn" data-action="account-delete-cancel">Keep my account</button>
+    </div>`
+    : `<div class="row"><button class="btn" data-action="account-delete-arm">Delete my account</button></div>`;
+  return `<div class="card" id="your-data"><h2>Your data</h2>
+    <p class="fine">Download everything Prism holds for your account — chats, memory, contacts, purchases — as one file. Tokens and passwords are never in it.</p>
+    <div class="row"><a class="btn" href="${esc(api.accountExportUrl())}" download>Download my data</a></div>
+    <p class="fine">Deleting your account removes everything — chats, memory, connections, purchases — and revokes your Google sign-in. There is no undo.</p>
+    ${deleteBlock}
+  </div>`;
+}
+
 // ---------- Store ----------
 // Step 10: every Stripe checkout carries the account id, so the webhook
 // can unlock the purchase on the buyer's account. Format:
@@ -3309,14 +3415,18 @@ async function loadYou() {
   if (youLoading) return;
   youLoading = true;
   try {
-    const [p, r, pu] = await Promise.all([
+    const [p, r, pu, f, inv] = await Promise.all([
       api.proactiveStatus(),
       api.reminders(),
       api.pushStatus(),
+      api.facts(),
+      api.invites(),
     ]);
     if (p && p.ok) proactiveData = p;
     if (r && r.ok) remindersData = r.reminders || [];
     if (pu && pu.ok) pushData = pu;
+    if (f && f.ok) factsData = f.facts || [];
+    if (inv && inv.ok) invitesData = inv;
   } finally {
     youLoading = false;
   }
@@ -3593,7 +3703,13 @@ function renderYou(): string {
 
     ${renderMemoryImport()}
 
+    ${renderFacts()}
+
+    ${renderInvites()}
+
     ${renderProactive()}
+
+    ${renderAccountData()}
   </section>`;
 }
 
@@ -4449,6 +4565,43 @@ document.addEventListener("click", async (e) => {
     } else {
       toast(r?.message || "That memory didn't delete. Try again.", "err");
     }
+  } else if (action === "fact-delete") {
+    // One remembered fact, deleted. The list comes back with the
+    // answer, so the card re-renders exactly as the server holds it.
+    const id = t.dataset.id || "";
+    if (!id) return;
+    const r = await api.factDelete(id);
+    if (r && r.ok) {
+      if (Array.isArray(r.facts)) factsData = r.facts;
+      toast("Forgotten.");
+      render();
+    } else {
+      toast(r?.message || "That fact didn't delete. Try again.", "err");
+    }
+  } else if (action === "account-delete-arm") {
+    accountDeleteArmed = true;
+    render();
+  } else if (action === "account-delete-cancel") {
+    accountDeleteArmed = false;
+    render();
+  } else if (action === "account-delete-confirm") {
+    // Everything goes. On success the stored account id is cleared
+    // and the app reloads as a fresh device account — the deleted
+    // account is not recoverable, which the card said plainly.
+    const r = await api.accountDelete();
+    if (r && r.ok) {
+      accountDeleteArmed = false;
+      clearAccountId();
+      try {
+        localStorage.removeItem("prism5.refCode");
+      } catch {
+        // Nothing parked, nothing to clear.
+      }
+      toast("Your account is deleted.");
+      window.setTimeout(() => location.reload(), 600);
+    } else {
+      toast(r?.message || "That delete didn't go through. Try again.", "err");
+    }
   } else if (action === "card-chat") {
     // Owned Photon: close the card and open the thread. The card lives
     // in the Store, so the tap must also take the owner to the Chat
@@ -4938,6 +5091,52 @@ document.addEventListener("submit", async (e) => {
       render();
     } else {
       toast(r?.message || "That didn't save. Try again.", "err");
+    }
+  } else if (form.id === "fact-form") {
+    // Add one remembered fact by hand (You → Memory).
+    e.preventDefault();
+    const fd = new FormData(form);
+    const text = String(fd.get("text") || "").trim();
+    if (!text) return;
+    const r = await api.factAdd(text);
+    if (r && r.ok) {
+      if (Array.isArray(r.facts)) factsData = r.facts;
+      form.reset();
+      toast(r.duplicate ? "Already remembered." : "Remembered.");
+      render();
+    } else {
+      toast(r?.message || "That fact didn't save. Try again.", "err");
+    }
+  } else if (form.id === "invite-form") {
+    // Send one invite by email (You → Invites). The server's per-person
+    // status says exactly what happened; nothing is claimed here that
+    // the answer did not say.
+    e.preventDefault();
+    const fd = new FormData(form);
+    const name = String(fd.get("name") || "").trim();
+    const email = String(fd.get("email") || "").trim();
+    if (!email) return;
+    const r = await api.inviteSend([{ name, email }]);
+    if (r && r.ok) {
+      if (Array.isArray(r.invites) && invitesData) invitesData.invites = r.invites;
+      const status = r.results?.[0]?.status || "";
+      if (status === "sent") {
+        form.reset();
+        toast(`Invite sent to ${email}.`);
+      } else if (status === "already_invited") {
+        toast(`${email} was already invited.`, "err");
+      } else if (status === "already_contact") {
+        toast(`${email} is already a Switchboard contact.`, "err");
+      } else if (status === "gmail_not_connected") {
+        toast("Connect Gmail first — invites go out from your mailbox.", "err");
+      } else if (status === "self") {
+        toast("That is your own email address.", "err");
+      } else {
+        toast("That invite didn't send. Try again.", "err");
+      }
+      render();
+    } else {
+      toast(r?.message || "That invite didn't send. Try again.", "err");
     }
   } else if (form.id === "page-connect-form") {
     // Connect a Facebook Page with a Page access token. The token is
@@ -5577,6 +5776,20 @@ function hideChooser(): void {
 // ---------- Boot ----------
 (async function init() {
   const params = new URLSearchParams(location.search);
+  // An invite link lands here as /?ref=PRISM-…: park the code on this
+  // device now, and claim it below once the account is signed in (the
+  // claim is what attributes this account to its inviter). Parking
+  // first matters: the sign-in round trip leaves this page, and the
+  // code has to survive it.
+  const refParam = params.get("ref");
+  if (refParam) {
+    try {
+      localStorage.setItem("prism5.refCode", refParam.slice(0, 40));
+    } catch {
+      // Private mode: the code lasts for this page only, and the
+      // claim below still runs if the account is already signed in.
+    }
+  }
   // A return from Google (app sign-in or any connect) skips the opening:
   // it already played on the way out, and sitting through it again is
   // a dead pause before the thing the owner just did. The splash stays
@@ -5687,6 +5900,28 @@ function hideChooser(): void {
       render();
       maybeShowChooser();
     }, 5000);
+  }
+  // Referral claim (Stage 3): a parked invite code is claimed once
+  // this account is signed in. Attribution by email already ran at
+  // sign-in itself; this is the code path, for a link opened before
+  // signing in or on a device that never got the email match. The
+  // server keeps the first attribution, so claiming twice is harmless;
+  // the park is cleared on any answer, claimed or not, so a spent or
+  // foreign code is not retried on every boot.
+  try {
+    const parked = localStorage.getItem("prism5.refCode") || (refParam ? refParam.slice(0, 40) : "");
+    if (parked && (state as any)?.auth?.signedIn) {
+      const r: any = await api.referralsClaim(parked);
+      if (r && r.ok) {
+        try {
+          localStorage.removeItem("prism5.refCode");
+        } catch {
+          // Nothing to clear.
+        }
+      }
+    }
+  } catch {
+    // A failed claim never blocks boot; the park stays for next time.
   }
   // The tab's data loads before the first render, but it must never
   // hold the render hostage: the calls are bounded now (see req in

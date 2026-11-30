@@ -29,7 +29,16 @@
 
 import { timingSafeEqual } from "node:crypto";
 import { config } from "./config";
-import { db, ownPhoton, ownAtom, ownProduct, setUpkeep, getOrCreateAccount } from "./db";
+import {
+  db,
+  ownPhoton,
+  ownAtom,
+  ownProduct,
+  setUpkeep,
+  getOrCreateAccount,
+  getAttribution,
+  issueReferralCredit,
+} from "./db";
 import { markPerkUsed } from "./auth";
 import { PHOTON_NAMES } from "../shared/photons";
 import { ATOM_NAMES } from "../shared/atoms";
@@ -401,6 +410,29 @@ export async function handleStripeWebhook(req: Request): Promise<Response> {
       : 0;
   if (amountDiscount > 0 && markPerkUsed(mapping.accountId, sessionId)) {
     console.log(`[stripe] checkout ${sessionId}: welcome offer used for ${mapping.accountId}`);
+  }
+  // Referral conversion (Stage 3, Nov 30, 2026): this checkout is a
+  // verified payment, so when the paying account was referred, the
+  // inviter's $10 credit lands now — exactly once per referred
+  // account, however many times this webhook is redelivered. A
+  // failure here never fails the webhook: the unlock already landed,
+  // and the credit can be re-issued by the next payment or sign-in.
+  try {
+    const attribution = getAttribution(mapping.accountId);
+    if (
+      attribution &&
+      issueReferralCredit(
+        attribution.inviterAccountId,
+        mapping.accountId,
+        config.referralRewardCents,
+      )
+    ) {
+      console.log(
+        `[stripe] checkout ${sessionId}: referral credit issued to ${attribution.inviterAccountId} for referred account ${mapping.accountId}`,
+      );
+    }
+  } catch (e) {
+    console.error("referral credit at checkout failed:", e);
   }
   console.log(`[stripe] checkout ${sessionId}: unlocked ${unlocked.join(", ")} for ${mapping.accountId}`);
   return json({

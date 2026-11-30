@@ -449,6 +449,43 @@ export const api = {
     req(`/api/memory/${encodeURIComponent(id)}?accountId=${encodeURIComponent(getAccountId())}`, {
       method: "DELETE",
     }),
+  // Structured memory facts (Stage 3): single facts the assistant
+  // remembers about you, saved in chat or by hand in You → Memory.
+  // Inspectable and deletable, one by one.
+  facts: () => req(`/api/facts?accountId=${encodeURIComponent(getAccountId())}`),
+  factAdd: (text: string) =>
+    req("/api/facts", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), text }),
+    }),
+  factDelete: (id: string) =>
+    req(`/api/facts/${encodeURIComponent(id)}?accountId=${encodeURIComponent(getAccountId())}`, {
+      method: "DELETE",
+    }),
+  // Invites and referrals (Stage 3): your referral code and link, the
+  // invites you have sent, who joined from them, and your credit.
+  invites: () => req(`/api/invites?accountId=${encodeURIComponent(getAccountId())}`),
+  inviteSend: (people: { name: string; email: string }[], resend = false) =>
+    req("/api/invites/send", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), people, resend }),
+    }),
+  referralsClaim: (code: string) =>
+    req("/api/referrals/claim", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), code }),
+    }),
+  // Download my data: a direct download URL (the answer is a JSON
+  // file, not a req() call), carrying the current account id.
+  accountExportUrl: () =>
+    `/api/account/export?accountId=${encodeURIComponent(getAccountId())}`,
+  // Delete my account: everything goes, and the Google grant is
+  // revoked server-side. The client clears its stored id after this.
+  accountDelete: () =>
+    req("/api/account", {
+      method: "DELETE",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
   // Switchboard: email sends to approved contacts, and the friend-request
   // flow that approves a new contact first.
   contacts: () => req(`/api/contacts?accountId=${encodeURIComponent(getAccountId())}`),

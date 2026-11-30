@@ -4,7 +4,7 @@
 // and fetch for the brain and Gmail.
 
 import { join, normalize, extname } from "node:path";
-import { config, brainConnected, brainProvider, googleConfigured, microsoftConfigured } from "./server/config";
+import { config, brainConnected, brainProvider, googleConfigured, microsoftConfigured, isOwnerEmail } from "./server/config";
 import {
   getOrCreateAccount,
   getOwned,
@@ -49,6 +49,26 @@ import {
   memoryDigest,
   identityBlock,
   personaSeed,
+  // Stage 3 (Nov 30, 2026): structured facts, invites/referrals,
+  // referral credit, the chat rate-limit counters, the daily backup,
+  // and the export view of imported memory.
+  listFacts,
+  publicFacts,
+  addFact,
+  deleteFact,
+  MAX_FACTS,
+  MAX_FACT_CHARS,
+  ensureReferralCode,
+  recordInvite,
+  listInvites,
+  applyReferralAttribution,
+  getAttribution,
+  listReferrals,
+  referralCreditBalanceCents,
+  listReferralCredits,
+  consumeChatQuota,
+  bootBackup,
+  importedMemoryForExport,
   type Contact,
 } from "./server/db";
 import {
@@ -163,6 +183,8 @@ import {
   authStatus,
   getPerk,
   getBackstories,
+  getGoogleIdentityRow,
+  deleteAccountCompletely,
 } from "./server/auth";
 // Newsletter list: the landing promises Google sign-up also signs the
 // user up for the newsletter; this module is the store and the sender.
@@ -210,6 +232,43 @@ function contactRequestEmail(
       `Once you approve, ${contact.photon} can send to this inbox. If you decline, or just ignore this email, nothing is sent.`,
       ``,
       `— Prism 5 Labs Switchboard`,
+    ].join("\n"),
+  };
+}
+
+// How an account's owner is named in an invite: their About-you name
+// first, then their Google name, then their email, then plain words.
+function inviterDisplayName(accountId: string): string {
+  const profile = getProfile(accountId);
+  if (profile.displayName) return profile.displayName;
+  const identity = getGoogleIdentityRow(accountId);
+  if (identity?.name) return identity.name;
+  if (identity?.email) return identity.email;
+  return "A Prism 5 owner";
+}
+
+// The invite email (Stage 3, Nov 30, 2026): an invitation to try
+// Prism 5 and to connect on Switchboard, carrying the inviter's
+// referral link. Plain words, the house register, no prices — pricing
+// lives on the website, never in an email.
+function inviteEmail(
+  inviterName: string,
+  inviteeName: string,
+  link: string,
+): { subject: string; body: string } {
+  return {
+    subject: `${inviterName} invites you to try Prism 5 and connect on Switchboard`,
+    body: [
+      inviteeName ? `Hi ${inviteeName},` : `Hi,`,
+      ``,
+      `${inviterName} uses Prism 5, the Prism 5 Labs assistant app, and is inviting you to try it — and to connect with them on Switchboard, the app's built-in way for an assistant to reach the people its owner approves.`,
+      ``,
+      `Start here:`,
+      link,
+      ``,
+      `That link carries ${inviterName}'s referral code, so Prism 5 knows you came from them.`,
+      ``,
+      `— Prism 5 Labs`,
     ].join("\n"),
   };
 }
@@ -494,6 +553,32 @@ async function prepareChat(
       }),
     };
   }
+  // Rate limit (Stage 3, Nov 30, 2026): the abuse ceiling, a separate
+  // thing from the meter above. The meter is the entitlement rule —
+  // 300 chats a month for accounts without Upkeep. The ceiling — 60
+  // chats an hour, 300 a day — applies to every account, Upkeep or
+  // not, and exists only to stop abuse and runaway loops; a normal
+  // owner's day reaches neither. It runs after the ownership and
+  // meter gates, so a refused chat never counts against it. Owner
+  // accounts (OWNER_EMAILS) are exempt and uncounted, as on Nova and
+  // Supernova. The count stands either way once counted.
+  const identityRow = getGoogleIdentityRow(accountId);
+  if (!identityRow || !isOwnerEmail(identityRow.email)) {
+    const quota = consumeChatQuota(accountId);
+    if (quota.limited) {
+      return {
+        error: json(
+          {
+            ok: false,
+            error: "rate_limited",
+            message:
+              "You're sending chats faster than the app allows — the ceiling is 60 chats an hour and 300 a day, and it is there to stop abuse, not to ration you. Give it a little time and try again; nothing was saved and this didn't use one of your monthly chats.",
+          },
+          429,
+        ),
+      };
+    }
+  }
   if (!brainConnected()) {
     return {
       error: json({
@@ -530,6 +615,7 @@ async function prepareChat(
     notes: profile.notes,
     title: profile.title,
     pronouns: profile.pronouns,
+    facts: listFacts(accountId).map((f) => f.text),
     memoryDigest: memoryDigest(accountId, message),
     personaSeed: personaSeed(accountId),
     identityBlock: identityBlock(accountId),
@@ -2013,6 +2099,238 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     return json({ ok: true, deleted: true });
   }
 
+  // --- Structured memory facts (Stage 3, Nov 30, 2026) ---
+  // The owner's facts, inspectable and deletable in You → Memory.
+  // Deliberately NOT /api/memory: that path is the imported-memory
+  // surface above, whole files from another AI. Facts are single
+  // statements, saved by the remember tool or by hand here.
+
+  // GET /api/facts — every fact this account holds.
+  if (path === "/api/facts" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({
+      ok: true,
+      facts: publicFacts(accountId),
+      maxFacts: MAX_FACTS,
+      maxChars: MAX_FACT_CHARS,
+    });
+  }
+  // POST /api/facts — add one fact by hand (source: settings).
+  if (path === "/api/facts" && method === "POST") {
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const text = String(body.text || "").trim();
+    if (!text) return bad("Say the fact first.", 400);
+    const r = addFact(accountId, text, "settings");
+    if (!r.fact) {
+      return json({
+        ok: false,
+        error: "memory_full",
+        message: `Memory is full — ${MAX_FACTS} facts. Delete some in You → Memory first.`,
+      });
+    }
+    return json({ ok: true, fact: r.fact, duplicate: r.duplicate, facts: publicFacts(accountId) });
+  }
+  // DELETE /api/facts/:id — remove one fact.
+  const factDeleteMatch = path.match(/^\/api\/facts\/([A-Za-z0-9_-]+)$/);
+  if (factDeleteMatch && method === "DELETE") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const deleted = deleteFact(accountId, factDeleteMatch[1]);
+    return json({ ok: true, deleted, facts: publicFacts(accountId) });
+  }
+
+  // --- Invites and referrals (Stage 3, Nov 30, 2026) ---
+  // The Stage 1 machinery, Prism's turn: a referral code and link, an
+  // invite email that also offers a Switchboard connection, and
+  // attribution by email at sign-in or by code claimed from the link.
+  // The reward is $10 of credit per paying referral (config.
+  // referralRewardCents), issued at the referred account's first
+  // verified payment — see stripe.ts and auth.ts.
+
+  // GET /api/invites — the owner's referral state, whole.
+  if (path === "/api/invites" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    getOrCreateAccount(accountId);
+    const code = ensureReferralCode(accountId);
+    const origin = config.appUrl || new URL(req.url).origin;
+    const attribution = getAttribution(accountId);
+    return json({
+      ok: true,
+      referralCode: code,
+      referralLink: `${origin}/?ref=${encodeURIComponent(code)}`,
+      invites: listInvites(accountId),
+      referrals: listReferrals(accountId).map((r) => ({
+        email: r.inviteeEmail,
+        code: r.code,
+        joinedAt: r.createdAt,
+        credited: r.credited,
+      })),
+      referredBy: attribution
+        ? {
+            name: inviterDisplayName(attribution.inviterAccountId),
+            code: attribution.code,
+            at: attribution.createdAt,
+          }
+        : null,
+      reward: {
+        perReferralCents: config.referralRewardCents,
+        balanceCents: referralCreditBalanceCents(accountId),
+        credits: listReferralCredits(accountId),
+      },
+    });
+  }
+
+  // POST /api/invites/send — email an invitation to one or more
+  // people. A person already approved on Switchboard needs no invite;
+  // a person already invited is not emailed twice unless resend is
+  // set. The invite is recorded only when the email actually goes out.
+  if (path === "/api/invites/send" && method === "POST") {
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    getOrCreateAccount(accountId);
+    const people = (Array.isArray(body.people) ? body.people : []).slice(0, 50);
+    if (!people.length) return bad("Choose at least one person to invite.", 400);
+    const resend = body.resend === true;
+    const origin = config.appUrl || new URL(req.url).origin;
+    const code = ensureReferralCode(accountId);
+    const link = `${origin}/?ref=${encodeURIComponent(code)}`;
+    const inviterName = inviterDisplayName(accountId);
+    const ownEmail = (getGoogleIdentityRow(accountId)?.email || "").toLowerCase();
+    const sentBefore = new Set(listInvites(accountId).map((i) => i.inviteeEmail));
+    const results: { email: string; status: string }[] = [];
+    for (const person of people) {
+      const email = String(person?.email || "").trim().toLowerCase();
+      const name = String(person?.name || "").trim().slice(0, 80);
+      if (!isEmail(email)) {
+        results.push({ email, status: "bad_email" });
+        continue;
+      }
+      if (email === ownEmail) {
+        results.push({ email, status: "self" });
+        continue;
+      }
+      const contact = getContactByAddress(accountId, email);
+      if (contact && contact.status === "approved") {
+        results.push({ email, status: "already_contact" });
+        continue;
+      }
+      if (sentBefore.has(email) && !resend) {
+        results.push({ email, status: "already_invited" });
+        continue;
+      }
+      const mail = inviteEmail(inviterName, name, link);
+      const sent = await sendFromAny(accountId, email, mail.subject, mail.body);
+      if (!sent.ok) {
+        results.push({
+          email,
+          status: sent.error === "not_connected" ? "gmail_not_connected" : "send_failed",
+        });
+        continue;
+      }
+      recordInvite(accountId, email, name || null);
+      sentBefore.add(email);
+      results.push({ email, status: "sent" });
+    }
+    return json({ ok: true, results, invites: listInvites(accountId) });
+  }
+
+  // POST /api/referrals/claim — the client parks the ?ref= code from
+  // an invite link and claims it once this account is signed in.
+  // Attribution by email already ran at sign-in; this is the code
+  // path, and it is idempotent — the first attribution stands.
+  if (path === "/api/referrals/claim" && method === "POST") {
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const code = String(body.code || "").trim();
+    if (!code) return bad("code required", 400);
+    const identity = getGoogleIdentityRow(accountId);
+    const attribution = applyReferralAttribution(accountId, identity?.email || null, code);
+    return json({
+      ok: true,
+      attributed: !!attribution,
+      referredBy: attribution
+        ? { name: inviterDisplayName(attribution.inviterAccountId), code: attribution.code }
+        : null,
+    });
+  }
+
+  // --- Download my data / Delete my account (Stage 3, Nov 30, 2026) ---
+
+  // GET /api/account/export — everything the server holds for this
+  // account, as one JSON download. Never included: any refresh token
+  // or password, Switchboard contact tokens, or the friends-and-family
+  // free code (its imported-memory section is withheld in db.ts).
+  if (path === "/api/account/export" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const a = getOrCreateAccount(accountId);
+    const owned = getOwned(accountId);
+    const threads = listExportThreads(accountId)
+      .filter((x) => isChatName(x.photon))
+      .map((x) => ({ photon: x.photon, messages: getThread(accountId, x.photon) }));
+    const data = {
+      exportedAt: new Date().toISOString(),
+      app: "Prism 5",
+      account: {
+        id: accountId,
+        createdAt: a.created_at,
+        customName: a.custom_name,
+        upkeep: a.upkeep,
+        freeCode: a.free_code,
+        meter: meterState(a),
+      },
+      signedInAs: (() => {
+        const identity = getGoogleIdentityRow(accountId);
+        return identity ? { email: identity.email, name: identity.name } : null;
+      })(),
+      profile: getProfile(accountId),
+      owned,
+      conversations: threads,
+      facts: publicFacts(accountId),
+      importedMemory: importedMemoryForExport(accountId),
+      contacts: listContacts(accountId).map((c) => ({
+        name: c.name,
+        address: c.address,
+        phone: c.phone,
+        photon: c.photon,
+        status: c.status,
+        createdAt: c.created_at,
+      })),
+      invites: listInvites(accountId),
+      referrals: listReferrals(accountId),
+      referredBy: getAttribution(accountId),
+      referralCredits: listReferralCredits(accountId),
+      customizations: getCustomizations(accountId),
+      pinnedFaces: listPinnedFaces(accountId),
+      threadNotes: listThreadNotes(accountId),
+      novaSettings: getNovaSettings(accountId),
+    };
+    return new Response(JSON.stringify(data, null, 2), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="prism5-data-export.json"`,
+      },
+    });
+  }
+
+  // DELETE /api/account — the whole account, gone, Google grant
+  // revoked first (best effort). The client clears its stored account
+  // id afterwards and starts over as a fresh device account.
+  if (path === "/api/account" && method === "DELETE") {
+    const body = await readBody(req).catch(() => ({}));
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    await deleteAccountCompletely(accountId);
+    return json({ ok: true, deleted: true });
+  }
+
   // GET /api/contacts — the Switchboard contact list for this account.
   if (path === "/api/contacts" && method === "GET") {
     const accountId = accountIdFrom(req, {});
@@ -2396,6 +2714,11 @@ console.log(`Prism 5 standalone listening on http://localhost:${server.port}`);
 console.log(`Brain: ${brainProvider()} (set ANTHROPIC_API_KEY for Claude, GEMINI_API_KEY for the free Gemini bridge)`);
 console.log(`Google OAuth configured: ${googleConfigured()}`);
 console.log(`Data dir: ${config.dataDir}`);
+
+// Daily database backup (Stage 3, Nov 30, 2026): one copy of app.db
+// per day beside the live file, newest three kept. Runs at boot; a
+// no-op when today's copy already exists.
+bootBackup();
 
 // Schedulers (capability step 3). It does not auto-start on import; it
 // runs only while the server is awake, so on the free tier it runs

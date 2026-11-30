@@ -2,7 +2,9 @@
 //
 // Tools exposed to the Anthropic brain so a Photon or Atom can, in chat:
 // read the owner's inbox, read one email, save a Gmail draft, read the
-// calendar / free-busy, search and read Drive, and list / add reminders.
+// calendar / free-busy, search and read Drive, list / add reminders,
+// and remember / forget facts about the owner (Stage 3, Nov 30, 2026 —
+// the owner's own memory, inspectable and deletable in You → Memory).
 //
 // By design there is NO send tool and NO booking/cancelling tool:
 // gmail.sendEmail, gmail.sendFromAny, google.bookCalendarEvent and
@@ -30,6 +32,7 @@ import {
   driveStatus,
 } from "./google";
 import { listReminders, createReminder } from "./proactive";
+import { addFact, forgetFact, MAX_FACTS, MAX_FACT_CHARS } from "./db";
 
 export type ToolDefinition = {
   name: string;
@@ -146,6 +149,36 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         remindAt: { type: "string", description: "When it is due, ISO 8601 date-time." },
       },
       required: ["text", "remindAt"],
+    },
+  },
+  {
+    name: "remember",
+    description:
+      "Save one short fact about the owner to long-term memory, so every assistant on this account knows it in future chats. Use when the owner asks you to remember something, or states a lasting fact about themselves, their family, their work, or how they like things done. One fact per call, in the owner's own terms. The owner can see and delete everything remembered, in You → Memory.",
+    input_schema: {
+      type: "object",
+      properties: {
+        text: {
+          type: "string",
+          description: `The fact to remember, one short statement (at most ${MAX_FACT_CHARS} characters).`,
+        },
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "forget",
+    description:
+      "Remove one remembered fact about the owner from long-term memory. Use when the owner asks you to forget something. Give the fact's words, or enough of them to identify exactly one fact; if more than one fact matches, nothing is removed and the result says so.",
+    input_schema: {
+      type: "object",
+      properties: {
+        text: {
+          type: "string",
+          description: "The fact to forget, or the words that identify it.",
+        },
+      },
+      required: ["text"],
     },
   },
 ];
@@ -369,6 +402,34 @@ export async function executeTool(
         if (!validIso(remindAt)) return fail("bad_time", "add_reminder needs remindAt as a valid ISO date-time.");
         const reminder = createReminder(accountId, text, new Date(remindAt).toISOString());
         return result({ ok: true, reminder });
+      }
+      case "remember": {
+        const text = str(input, "text");
+        if (!text) return fail("missing_input", "remember needs the fact, in one short statement.");
+        const r = addFact(accountId, text, "chat");
+        if (!r.fact) {
+          if (r.capped)
+            return fail(
+              "memory_full",
+              `Memory is full (${MAX_FACTS} facts). Tell the owner plainly, and that they can delete facts they no longer need in You → Memory.`,
+            );
+          return fail("missing_input", "That fact was empty once cleaned up; nothing was remembered.");
+        }
+        if (r.duplicate) return result({ ok: true, alreadyRemembered: true, fact: r.fact.text });
+        return result({ ok: true, remembered: r.fact.text });
+      }
+      case "forget": {
+        const text = str(input, "text");
+        if (!text) return fail("missing_input", "forget needs the fact, or the words that identify it.");
+        const r = forgetFact(accountId, text);
+        if (r.ambiguous)
+          return fail(
+            "ambiguous",
+            "More than one remembered fact matches those words, so nothing was removed. Ask the owner which one they mean.",
+          );
+        if (!r.removed)
+          return fail("not_found", "No remembered fact matches that. Nothing was removed.");
+        return result({ ok: true, forgotten: r.removed.text });
       }
       default:
         return fail("unknown_tool", `There is no tool named "${name}".`);
