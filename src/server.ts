@@ -24,6 +24,11 @@ import {
   deleteThreadNote,
   listThreadNotes,
   searchThreadNotes,
+  starMessage,
+  unstarMessage,
+  isMessageStarred,
+  listStarredMessageIds,
+  listStarredMessages,
   incrementMeter,
   meterState,
   redeemFreeCode,
@@ -1107,6 +1112,16 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     return json({ ok: true, notes: listThreadNotes(accountId) });
   }
 
+  // GET /api/starred — every starred message for this account,
+  // across all conversations, most recently starred first: the index
+  // behind the Chat front's Starred view. Mounted BEFORE
+  // /api/threads/:name for the same reason as notes above.
+  if (path === "/api/starred" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({ ok: true, starred: listStarredMessages(accountId) });
+  }
+
   // GET /api/threads/:name — a Photon or an Atom name; the thread store
   // keys on the name either way.
   const threadMatch = path.match(/^\/api\/threads\/([A-Za-z]+)$/);
@@ -1172,6 +1187,49 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       photon,
       pinned: isFacePinned(accountId, photon),
       pinnedFaces: listPinnedFaces(accountId),
+    });
+  }
+
+  // GET /api/threads/:name/starred — the ids of this account's
+  // starred messages in one conversation, in starred order, so the
+  // thread view can mark each starred message. Same account and
+  // name checks as the pin route.
+  const threadStarredMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/starred$/);
+  if (threadStarredMatch && method === "GET") {
+    const photon = threadStarredMatch[1];
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    return json({ ok: true, photon, starred: listStarredMessageIds(accountId, photon) });
+  }
+
+  // POST /api/threads/:name/star and /unstar — star or unstar one
+  // message in a Photon or Atom conversation. The body carries the
+  // message id; it must be a positive integer. Starring is
+  // idempotent (starring twice is the same star) and the message
+  // must belong to this account and this conversation, else a 404.
+  // Unstarring a never-starred message is a clean no-op.
+  const threadStarMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/(star|unstar)$/);
+  if (threadStarMatch && method === "POST") {
+    const photon = threadStarMatch[1];
+    const verb = threadStarMatch[2];
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    const messageId = Number((body as any).messageId ?? (body as any).message_id);
+    if (!Number.isInteger(messageId) || messageId <= 0) return bad("messageId required", 400);
+    if (verb === "star") {
+      if (!starMessage(accountId, photon, messageId)) return bad("message not found", 404);
+    } else {
+      unstarMessage(accountId, photon, messageId);
+    }
+    return json({
+      ok: true,
+      photon,
+      messageId,
+      starred: isMessageStarred(accountId, photon, messageId),
+      starredIds: listStarredMessageIds(accountId, photon),
     });
   }
 

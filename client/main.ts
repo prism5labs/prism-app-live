@@ -146,6 +146,25 @@ async function loadThreadNotesList(): Promise<void> {
   const r = await api.threadNotes();
   if (r && r.ok && Array.isArray(r.notes)) threadNotesList = r.notes;
 }
+// Starred messages: the ids starred in the open thread, so each
+// message can show its Star/Unstar control, and every starred
+// message across Faces for the Chat front's Starred view.
+let threadStarredIds: number[] = [];
+let starredMessagesList: { photon: string; message_id: number; role: string; content: string; created_at: string; starred_at: string }[] = [];
+
+function isStarredMessage(id: number): boolean {
+  return threadStarredIds.includes(id);
+}
+
+async function loadThreadStarred(name: string): Promise<void> {
+  const r = await api.threadStarred(name);
+  threadStarredIds = r && r.ok && Array.isArray(r.starred) ? r.starred : [];
+}
+
+async function loadStarredMessagesList(): Promise<void> {
+  const r = await api.starred();
+  if (r && r.ok && Array.isArray(r.starred)) starredMessagesList = r.starred;
+}
 // Conversation search on the Chat front: the last query and its
 // results. Results are null until a search has run, so the front can
 // tell "not searched yet" apart from "searched, nothing found".
@@ -1350,6 +1369,19 @@ function renderChatFront(): string {
           .join("")}
       </div>`
     : "";
+  // The Starred view across Faces: every message the owner starred,
+  // each row opening that conversation. Like the notes view above,
+  // the card simply isn't there when there is nothing to show.
+  const starredHtml = starredMessagesList.length
+    ? `<div class="card" id="starred-messages">
+        <h3>Starred</h3>
+        ${starredMessagesList
+          .map(
+            (s) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(s.photon || ""))}"><span class="inbox-subject">${esc(labelForName(String(s.photon || "")))}</span><span class="inbox-snippet">${esc(String(s.content || ""))}</span><span class="inbox-meta">Starred · ${esc(fmtWhen(String(s.starred_at || "")))}</span></button>`,
+          )
+          .join("")}
+      </div>`
+    : "";
   const searchResultsHtml =
     conversationSearchResults === null
       ? ""
@@ -1382,6 +1414,7 @@ function renderChatFront(): string {
       : ""}
     ${pinnedHtml}
     ${notesHtml}
+    ${starredHtml}
     ${searchHtml}
     ${ownedHtml}
   </section>`;
@@ -1429,12 +1462,16 @@ function renderChatThread(): string {
   // (appendStreamingText), per the FADE RULE.
   const botMsg = (text: string, streaming = false) =>
     `<div class="msg bot${streaming ? " streaming" : ""}">${portraitImg(28)}<div><p>${text ? esc(text) : `<span class="waiting" role="status"><span class="atom" aria-hidden="true"><span class="atom-ring"><span class="atom-electron"></span></span><span class="atom-core"></span></span><span class="waiting-line">${esc(face)} is on it…</span></span>`}</p></div></div>`;
+  const starBtn = (m: any) =>
+    typeof m.id === "number"
+      ? `<button class="btn small" data-action="${isStarredMessage(m.id) ? "unstar-message" : "star-message"}" data-photon="${esc(p.name)}" data-message-id="${esc(String(m.id))}">${isStarredMessage(m.id) ? "Unstar" : "Star"}</button>`
+      : "";
   const msgs = threadMessages.length
     ? threadMessages
         .map((m: any) =>
           m.role === "user"
-            ? `<div class="msg user"><p>${esc(m.content)}</p></div>`
-            : botMsg(m.content, !!m.streaming),
+            ? `<div class="msg user"><p>${esc(m.content)}</p></div>${starBtn(m)}`
+            : botMsg(m.content, !!m.streaming) + starBtn(m),
         )
         .join("")
     // Empty thread: the helper introduces itself, who it is and what it
@@ -1638,6 +1675,7 @@ async function openThread(name: string) {
   customizePhoton = null;
   threadMessages = [];
   threadNote = "";
+  threadStarredIds = [];
   threadLoading = true;
   render();
   const r = await api.thread(name);
@@ -1649,6 +1687,7 @@ async function openThread(name: string) {
   }
   await loadPinnedFaces();
   await loadThreadNote(name);
+  await loadThreadStarred(name);
   render();
   scrollMessages();
 }
@@ -3895,6 +3934,7 @@ async function refreshState(): Promise<boolean> {
     stateFailed = false;
     await loadPinnedFaces();
     await loadThreadNotesList();
+    await loadStarredMessagesList();
     // The side lives on the account: the account wins over the device
     // cache. When the account has no side yet but this device picked
     // one (while signed out, or on a device that never synced), push
@@ -4650,6 +4690,23 @@ document.addEventListener("click", async (e) => {
       }
       render();
     }
+  } else if (action === "star-message" || action === "unstar-message") {
+    const name = t.dataset.photon || "";
+    const messageId = Number(t.dataset.messageId || "");
+    if (name && Number.isInteger(messageId) && messageId > 0) {
+      const r =
+        action === "star-message"
+          ? await api.starMessage(name, messageId)
+          : await api.unstarMessage(name, messageId);
+      if (r && r.ok) {
+        threadStarredIds = Array.isArray(r.starredIds) ? r.starredIds : threadStarredIds;
+        toast(action === "star-message" ? "Message starred." : "Message unstarred.");
+        await loadStarredMessagesList();
+      } else {
+        toast(r?.message || "That didn't work. Try again.", "err");
+      }
+      render();
+    }
   } else if (action === "edit-thread-note") {
     const name = t.dataset.photon || "";
     if (name) {
@@ -4683,6 +4740,8 @@ document.addEventListener("click", async (e) => {
         ? r.pinnedFaces
         : pinnedFaces.filter((x) => x !== name);
       threadNote = "";
+      threadStarredIds = [];
+      starredMessagesList = starredMessagesList.filter((s) => s.photon !== name);
       activePhoton = null;
       customizePhoton = null;
       toast(`Your conversation with ${name} is deleted.`);

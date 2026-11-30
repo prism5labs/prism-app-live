@@ -131,6 +131,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId() }),
     }),
+  // Starred messages: star or unstar one message in a conversation,
+  // for this account only. Starring twice is the same star; unstarring
+  // a never-starred message is a clean no-op.
+  starred: () => req(`/api/starred?accountId=${encodeURIComponent(getAccountId())}`),
+  threadStarred: (photon: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/starred?accountId=${encodeURIComponent(getAccountId())}`),
+  starMessage: (photon: string, messageId: number) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/star`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), messageId }),
+    }),
+  unstarMessage: (photon: string, messageId: number) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/unstar`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), messageId }),
+    }),
   // Private note on a conversation: one short note per Face, for
   // this account only. An empty note clears it.
   threadNote: (photon: string) =>

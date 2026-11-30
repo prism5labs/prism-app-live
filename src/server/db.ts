@@ -262,6 +262,14 @@ CREATE TABLE IF NOT EXISTS chat_usage (
   count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (account_id, bucket)
 );
+CREATE TABLE IF NOT EXISTS starred_messages (
+  account_id TEXT NOT NULL,
+  photon TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, photon, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_starred_messages_account ON starred_messages (account_id, created_at);
 `);
 
 // --- Imported-memory columns added Nov 18, 2026 (memory import fix) ---
@@ -325,6 +333,8 @@ try {
     db.query(`UPDATE contacts SET photon = ? WHERE photon = ?`).run(newName, oldName);
     db.query(`UPDATE OR IGNORE pinned_faces SET photon = ? WHERE photon = ?`).run(newName, oldName);
     db.query(`DELETE FROM pinned_faces WHERE photon = ?`).run(oldName);
+    db.query(`UPDATE OR IGNORE starred_messages SET photon = ? WHERE photon = ?`).run(newName, oldName);
+    db.query(`DELETE FROM starred_messages WHERE photon = ?`).run(oldName);
     db.query(`UPDATE owned SET ref = ? WHERE kind = 'atom' AND ref = ?`).run(newName, oldName);
   }
 } catch (err) {
@@ -400,6 +410,8 @@ try {
   db.query(`UPDATE contacts SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
   db.query(`UPDATE OR IGNORE pinned_faces SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
   db.query(`DELETE FROM pinned_faces WHERE photon = ?`).run("Jude");
+  db.query(`UPDATE OR IGNORE starred_messages SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
+  db.query(`DELETE FROM starred_messages WHERE photon = ?`).run("Jude");
   db.query(`UPDATE owned SET ref = ? WHERE kind = 'atom' AND ref = ?`).run("Vera", "Jude");
 } catch (err) {
   console.error("atom rename (Jude -> Vera) migration failed:", err);
@@ -874,6 +886,7 @@ export function deleteThread(accountId: string, photon: string): number {
   db.query(`DELETE FROM threads WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   db.query(`DELETE FROM pinned_faces WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   db.query(`DELETE FROM thread_notes WHERE account_id = ? AND name = ?`).run(accountId, photon);
+  db.query(`DELETE FROM starred_messages WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   return removed.changes;
 }
 
@@ -978,6 +991,94 @@ export function isFacePinned(accountId: string, photon: string): boolean {
     .query(`SELECT 1 AS x FROM pinned_faces WHERE account_id = ? AND photon = ?`)
     .get(accountId, photon) as any;
   return !!row;
+}
+
+// --- Starred messages ---
+// An individual message the owner marked to keep, per account and
+// per Photon or Atom conversation. The star keys on the message's
+// own id, and the message must belong to this account and this
+// conversation: a star can never point at another account's message
+// or at a message in a different thread. Starring is idempotent —
+// INSERT OR IGNORE keeps the first starred time, so starring twice
+// is the same star. Unstarring deletes the row; unstarring a message
+// that was never starred matches nothing and is a clean no-op.
+// Deleting a conversation clears its stars (see deleteThread).
+export function messageExistsForThread(
+  accountId: string,
+  photon: string,
+  messageId: number,
+): boolean {
+  const row = db
+    .query(`SELECT 1 AS x FROM messages WHERE account_id = ? AND photon = ? AND id = ?`)
+    .get(accountId, photon, messageId) as any;
+  return !!row;
+}
+
+export function starMessage(accountId: string, photon: string, messageId: number): boolean {
+  if (!messageExistsForThread(accountId, photon, messageId)) return false;
+  const now = new Date().toISOString();
+  db.query(
+    `INSERT OR IGNORE INTO starred_messages (account_id, photon, message_id, created_at) VALUES (?, ?, ?, ?)`,
+  ).run(accountId, photon, messageId, now);
+  return true;
+}
+
+export function unstarMessage(accountId: string, photon: string, messageId: number): void {
+  db.query(`DELETE FROM starred_messages WHERE account_id = ? AND photon = ? AND message_id = ?`).run(
+    accountId,
+    photon,
+    messageId,
+  );
+}
+
+export function isMessageStarred(accountId: string, photon: string, messageId: number): boolean {
+  const row = db
+    .query(`SELECT 1 AS x FROM starred_messages WHERE account_id = ? AND photon = ? AND message_id = ?`)
+    .get(accountId, photon, messageId) as any;
+  return !!row;
+}
+
+export function listStarredMessageIds(accountId: string, photon: string): number[] {
+  const rows = db
+    .query(
+      `SELECT message_id FROM starred_messages WHERE account_id = ? AND photon = ? ORDER BY created_at ASC, message_id ASC`,
+    )
+    .all(accountId, photon) as { message_id: number }[];
+  return rows.map((r) => r.message_id);
+}
+
+export type StarredMessageEntry = {
+  photon: string;
+  message_id: number;
+  role: string;
+  content: string;
+  created_at: string;
+  starred_at: string;
+};
+
+// Every starred message for this account, across all conversations,
+// most recently starred first — the index behind the Starred view on
+// the Chat front. The join is account-scoped on both tables, and a
+// star whose message is gone simply does not appear.
+export function listStarredMessages(accountId: string): StarredMessageEntry[] {
+  const rows = db
+    .query(
+      `SELECT s.photon AS photon, s.message_id AS message_id, m.role AS role,
+              m.content AS content, m.created_at AS created_at, s.created_at AS starred_at
+       FROM starred_messages s
+       JOIN messages m ON m.id = s.message_id AND m.account_id = s.account_id AND m.photon = s.photon
+       WHERE s.account_id = ?
+       ORDER BY s.created_at DESC, s.message_id DESC`,
+    )
+    .all(accountId) as any[];
+  return rows.map((r) => ({
+    photon: r.photon,
+    message_id: r.message_id,
+    role: r.role,
+    content: r.content,
+    created_at: r.created_at,
+    starred_at: r.starred_at,
+  }));
 }
 
 export type GmailAccount = {
