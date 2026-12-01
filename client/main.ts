@@ -137,6 +137,32 @@ async function loadThreadNote(name: string): Promise<void> {
   const r = await api.threadNote(name);
   threadNote = r && r.ok && typeof r.note === "string" ? r.note : "";
 }
+let threadTitle = "";
+
+async function loadThreadTitle(name: string): Promise<void> {
+  const r = await api.threadTitle(name);
+  threadTitle = r && r.ok && typeof r.title === "string" ? r.title : "";
+  if (threadTitle) threadTitlesList = [{ name, title: threadTitle, updated_at: new Date().toISOString() }, ...threadTitlesList.filter((t) => t.name !== name)];
+  else threadTitlesList = threadTitlesList.filter((t) => t.name !== name);
+}
+// Every conversation carrying a custom title for this account, most
+// recently titled first — so the Chat front can show a conversation
+// under its custom title instead of only the Face name.
+let threadTitlesList: { name: string; title: string; updated_at: string }[] = [];
+
+async function loadThreadTitlesList(): Promise<void> {
+  const r = await api.threadTitles();
+  if (r && r.ok && Array.isArray(r.titles)) threadTitlesList = r.titles;
+}
+
+function titleForName(name: string): string {
+  const entry = threadTitlesList.find((t) => t.name === name);
+  return entry && entry.title ? entry.title : "";
+}
+
+function displayTitleForName(name: string): string {
+  return titleForName(name) || labelForName(name);
+}
 // Every conversation carrying a note for this account, most recently
 // noted first — the Chat front's notes view, so a note can be found
 // again from the front instead of only inside its own thread.
@@ -1348,7 +1374,7 @@ function renderChatFront(): string {
       pinnedOwned
         .map((name) => {
           const photonObj = owned.find((p: any) => p.name === name);
-          const label = labelForName(name);
+          const label = displayTitleForName(name);
           return photonObj
             ? `<button class="btn pinned-row" data-action="open-photon" data-photon="${esc(name)}">${esc(label)}</button>`
             : `<button class="btn pinned-row" data-action="open-atom" data-atom="${esc(name)}">${esc(label)}</button>`;
@@ -1364,7 +1390,7 @@ function renderChatFront(): string {
         <h3>Your notes</h3>
         ${threadNotesList
           .map(
-            (n) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(n.name || ""))}"><span class="inbox-subject">${esc(labelForName(String(n.name || "")))}</span><span class="inbox-snippet">${esc(String(n.note || ""))}</span><span class="inbox-meta">Note · ${esc(fmtWhen(String(n.updated_at || "")))}</span></button>`,
+            (n) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(n.name || ""))}"><span class="inbox-subject">${esc(displayTitleForName(String(n.name || "")))}</span><span class="inbox-snippet">${esc(String(n.note || ""))}</span><span class="inbox-meta">Note · ${esc(fmtWhen(String(n.updated_at || "")))}</span></button>`,
           )
           .join("")}
       </div>`
@@ -1377,7 +1403,7 @@ function renderChatFront(): string {
         <h3>Starred</h3>
         ${starredMessagesList
           .map(
-            (s) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(s.photon || ""))}"><span class="inbox-subject">${esc(labelForName(String(s.photon || "")))}</span><span class="inbox-snippet">${esc(String(s.content || ""))}</span><span class="inbox-meta">Starred · ${esc(fmtWhen(String(s.starred_at || "")))}</span></button>`,
+            (s) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(s.photon || ""))}"><span class="inbox-subject">${esc(displayTitleForName(String(s.photon || "")))}</span><span class="inbox-snippet">${esc(String(s.content || ""))}</span><span class="inbox-meta">Starred · ${esc(fmtWhen(String(s.starred_at || "")))}</span></button>`,
           )
           .join("")}
       </div>`
@@ -1389,7 +1415,7 @@ function renderChatFront(): string {
         ? `<p class="fine">No conversations found for &ldquo;${esc(conversationSearchQuery)}&rdquo;.</p>`
         : conversationSearchResults
             .map(
-              (r: any) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(r.photon || ""))}"><span class="inbox-subject">${esc(labelForName(String(r.photon || "")))}</span><span class="inbox-snippet">${esc(String(r.snippet || ""))}</span><span class="inbox-meta">${esc(r.role === "user" ? "You" : r.role === "note" ? "Your note" : labelForName(String(r.photon || "")))} · ${esc(fmtWhen(String(r.created_at || "")))}</span></button>`,
+              (r: any) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(r.photon || ""))}"><span class="inbox-subject">${esc(displayTitleForName(String(r.photon || "")))}</span><span class="inbox-snippet">${esc(String(r.snippet || ""))}</span><span class="inbox-meta">${esc(r.role === "user" ? "You" : r.role === "note" ? "Your note" : labelForName(String(r.photon || "")))} · ${esc(fmtWhen(String(r.created_at || "")))}</span></button>`,
             )
             .join("");
   const searchHtml = `
@@ -1484,12 +1510,14 @@ function renderChatThread(): string {
     <div class="thread-head">
       <button class="back-btn" data-action="back-to-front">← <span>${isAtom ? "Back" : "All Supernovas"}</span></button>
       <div class="thread-title">
-        <h2>${esc(face)}</h2>
+        <h2>${esc(threadTitle || face)}</h2>
+        ${threadTitle ? `<span class="thread-custom-title">${esc(face)}</span>` : ""}
         <span class="thread-tag">${esc(p.tagline)}</span>
         ${customized ? `<span class="thread-voice">Voice: ${esc(voiceNameOf(p.name))}</span>` : ""}
         ${threadNote ? `<span class="thread-note">Note: ${esc(threadNote)}</span>` : ""}
       </div>
       <a class="btn small" href="${esc(api.threadExportUrl(p.name))}" download>Export</a>
+      <button class="btn small" data-action="edit-thread-title" data-photon="${esc(p.name)}">Rename</button>
       <button class="btn small" data-action="edit-thread-note" data-photon="${esc(p.name)}">Note</button>
       <button class="btn small" data-action="${isPinnedFace(p.name) ? "unpin-face" : "pin-face"}" data-photon="${esc(p.name)}">${isPinnedFace(p.name) ? "Unpin" : "Pin"}</button>
       <div class="thread-menu">
@@ -1675,6 +1703,7 @@ async function openThread(name: string) {
   customizePhoton = null;
   threadMessages = [];
   threadNote = "";
+  threadTitle = "";
   threadStarredIds = [];
   threadLoading = true;
   render();
@@ -1687,6 +1716,7 @@ async function openThread(name: string) {
   }
   await loadPinnedFaces();
   await loadThreadNote(name);
+  await loadThreadTitle(name);
   await loadThreadStarred(name);
   render();
   scrollMessages();
@@ -3934,6 +3964,7 @@ async function refreshState(): Promise<boolean> {
     stateFailed = false;
     await loadPinnedFaces();
     await loadThreadNotesList();
+    await loadThreadTitlesList();
     await loadStarredMessagesList();
     // The side lives on the account: the account wins over the device
     // cache. When the account has no side yet but this device picked
@@ -4707,6 +4738,22 @@ document.addEventListener("click", async (e) => {
       }
       render();
     }
+  } else if (action === "edit-thread-title") {
+    const name = t.dataset.photon || "";
+    if (name) {
+      const next = window.prompt(`Title for your conversation with ${name} — clear it to go back to the Face name:`, threadTitle);
+      if (next !== null) {
+        const r = await api.setThreadTitle(name, next);
+        if (r && r.ok) {
+          threadTitle = typeof r.title === "string" ? r.title : next.trim().slice(0, 80);
+          toast(threadTitle ? "Title saved." : "Title cleared.");
+          await loadThreadTitlesList();
+        } else {
+          toast(r?.message || "That title didn't save. Try again.", "err");
+        }
+        render();
+      }
+    }
   } else if (action === "edit-thread-note") {
     const name = t.dataset.photon || "";
     if (name) {
@@ -4740,12 +4787,15 @@ document.addEventListener("click", async (e) => {
         ? r.pinnedFaces
         : pinnedFaces.filter((x) => x !== name);
       threadNote = "";
+      threadTitle = "";
+      threadTitlesList = threadTitlesList.filter((x) => x.name !== name);
       threadStarredIds = [];
       starredMessagesList = starredMessagesList.filter((s) => s.photon !== name);
       activePhoton = null;
       customizePhoton = null;
       toast(`Your conversation with ${name} is deleted.`);
       await loadThreadNotesList();
+      await loadThreadTitlesList();
       render();
     } else {
       toast(r?.message || "That conversation didn't delete. Try again.", "err");

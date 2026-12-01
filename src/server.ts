@@ -24,6 +24,10 @@ import {
   deleteThreadNote,
   listThreadNotes,
   searchThreadNotes,
+  getThreadTitle,
+  setThreadTitle,
+  deleteThreadTitle,
+  listThreadTitles,
   starMessage,
   unstarMessage,
   isMessageStarred,
@@ -1112,6 +1116,17 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     return json({ ok: true, notes: listThreadNotes(accountId) });
   }
 
+  // GET /api/threads/titles — every conversation carrying one of this
+  // account's custom titles, most recently titled first: the index
+  // behind the Chat front showing a conversation under its custom
+  // title. Mounted BEFORE /api/threads/:name for the same reason as
+  // notes above — "titles" would otherwise be swallowed as a name.
+  if (path === "/api/threads/titles" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({ ok: true, titles: listThreadTitles(accountId) });
+  }
+
   // GET /api/starred — every starred message for this account,
   // across all conversations, most recently starred first: the index
   // behind the Chat front's Starred view. Mounted BEFORE
@@ -1255,6 +1270,30 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     if (!isChatName(photon)) return bad("unknown photon", 400);
     const note = setThreadNote(accountId, photon, String(body.note ?? ""));
     return json({ ok: true, name: photon, note });
+  }
+
+  // GET /api/threads/:name/title — this account's custom title for a
+  // Photon or Atom conversation. Same account and name checks as note.
+  const threadTitleGetMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/title$/);
+  if (threadTitleGetMatch && method === "GET") {
+    const photon = threadTitleGetMatch[1];
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    return json({ ok: true, name: photon, title: getThreadTitle(accountId, photon) });
+  }
+
+  // POST /api/threads/:name/title — set, edit, or clear (empty title)
+  // this account's custom title for a conversation.
+  const threadTitleMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/title$/);
+  if (threadTitleMatch && method === "POST") {
+    const photon = threadTitleMatch[1];
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    const title = setThreadTitle(accountId, photon, String(body.title ?? ""));
+    return json({ ok: true, name: photon, title });
   }
 
   // POST /api/threads/:name/delete — delete this account's whole
@@ -2367,6 +2406,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       customizations: getCustomizations(accountId),
       pinnedFaces: listPinnedFaces(accountId),
       threadNotes: listThreadNotes(accountId),
+      threadTitles: listThreadTitles(accountId),
       novaSettings: getNovaSettings(accountId),
     };
     return new Response(JSON.stringify(data, null, 2), {

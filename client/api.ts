@@ -160,6 +160,20 @@ export const api = {
   // front's notes view across Faces.
   threadNotes: () =>
     req(`/api/threads/notes?accountId=${encodeURIComponent(getAccountId())}`),
+  // Custom title for a conversation: the owner's own name for what
+  // they are doing with this Face, for this account only. An empty
+  // title clears it back to the Face name.
+  threadTitle: (photon: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/title?accountId=${encodeURIComponent(getAccountId())}`),
+  setThreadTitle: (photon: string, title: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/title`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), title }),
+    }),
+  // Every conversation carrying a custom title for this account — so
+  // the Chat front can show each conversation under its own title.
+  threadTitles: () =>
+    req(`/api/threads/titles?accountId=${encodeURIComponent(getAccountId())}`),
   // Delete a conversation: every stored message with this Face, for
   // this account only. The Face itself and its customization stay.
   threadDelete: (photon: string) =>

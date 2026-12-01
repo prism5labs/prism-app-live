@@ -194,6 +194,13 @@ CREATE TABLE IF NOT EXISTS thread_notes (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (account_id, name)
 );
+CREATE TABLE IF NOT EXISTS thread_titles (
+  account_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, name)
+);
 -- Structured memory facts (Stage 3, Nov 30, 2026): short facts the
 -- assistant remembers about the owner, saved in chat (the remember
 -- tool) or in Settings → Memory in You. One row per fact; the owner
@@ -886,6 +893,7 @@ export function deleteThread(accountId: string, photon: string): number {
   db.query(`DELETE FROM threads WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   db.query(`DELETE FROM pinned_faces WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   db.query(`DELETE FROM thread_notes WHERE account_id = ? AND name = ?`).run(accountId, photon);
+  db.query(`DELETE FROM thread_titles WHERE account_id = ? AND name = ?`).run(accountId, photon);
   db.query(`DELETE FROM starred_messages WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   return removed.changes;
 }
@@ -962,6 +970,57 @@ export function searchThreadNotes(accountId: string, query: string): MessageSear
     snippet: searchSnippet(r.note, query),
     created_at: r.updated_at,
   }));
+}
+
+// --- Thread titles ---
+// One custom title per account per Photon or Atom conversation, so
+// the owner can name a conversation for what it is about (e.g. what
+// the project with that Face is called). The title is trimmed and
+// capped at 80 characters; an empty title deletes the row, which is
+// the clear path back to the Face name.
+export function getThreadTitle(accountId: string, name: string): string {
+  const row = db
+    .query(`SELECT title FROM thread_titles WHERE account_id = ? AND name = ?`)
+    .get(accountId, name) as { title: string } | null;
+  return row?.title ?? "";
+}
+
+export function setThreadTitle(accountId: string, name: string, title: string): string {
+  const stored = String(title ?? "").trim().slice(0, 80);
+  if (!stored) {
+    deleteThreadTitle(accountId, name);
+    return "";
+  }
+  const now = new Date().toISOString();
+  db.query(
+    `INSERT INTO thread_titles (account_id, name, title, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(account_id, name) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at`,
+  ).run(accountId, name, stored, now);
+  return stored;
+}
+
+export function deleteThreadTitle(accountId: string, name: string): void {
+  db.query(`DELETE FROM thread_titles WHERE account_id = ? AND name = ?`).run(accountId, name);
+}
+
+export type ThreadTitleEntry = {
+  name: string;
+  title: string;
+  updated_at: string;
+};
+
+// Every conversation carrying a custom title for this account, most
+// recently updated first — the index the Chat front uses to show a
+// conversation under its custom title instead of the Face name.
+export function listThreadTitles(accountId: string): ThreadTitleEntry[] {
+  const rows = db
+    .query(
+      `SELECT name, title, updated_at FROM thread_titles
+       WHERE account_id = ? AND title != ''
+       ORDER BY updated_at DESC, name ASC`,
+    )
+    .all(accountId) as any[];
+  return rows.map((r) => ({ name: r.name, title: r.title, updated_at: r.updated_at }));
 }
 
 // --- Pinned Faces ---
