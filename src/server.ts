@@ -18,6 +18,11 @@ import {
   pinFace,
   unpinFace,
   listPinnedFaces,
+  normalizeThreadTag,
+  addThreadTag,
+  removeThreadTag,
+  listTagsForThread,
+  listThreadTags,
   isFacePinned,
   getThreadNote,
   setThreadNote,
@@ -1127,6 +1132,16 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     return json({ ok: true, titles: listThreadTitles(accountId) });
   }
 
+  // GET /api/threads/tags — every tag this account has put on a
+  // conversation, grouped for the Chat front's Tags card. Mounted
+  // BEFORE /api/threads/:name for the same reason as notes above —
+  // "tags" would otherwise be read as a Face name.
+  if (path === "/api/threads/tags" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({ ok: true, tags: listThreadTags(accountId) });
+  }
+
   // GET /api/starred — every starred message for this account,
   // across all conversations, most recently starred first: the index
   // behind the Chat front's Starred view. Mounted BEFORE
@@ -1294,6 +1309,44 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     if (!isChatName(photon)) return bad("unknown photon", 400);
     const title = setThreadTitle(accountId, photon, String(body.title ?? ""));
     return json({ ok: true, name: photon, title });
+  }
+
+  // GET /api/threads/:name/tags — this account's tags on one Photon
+  // or Atom conversation, in the order they were added, so the
+  // thread view can show them. Same account and name checks as pin.
+  const threadTagsGetMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/tags$/);
+  if (threadTagsGetMatch && method === "GET") {
+    const photon = threadTagsGetMatch[1];
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    return json({ ok: true, name: photon, tags: listTagsForThread(accountId, photon) });
+  }
+
+  // POST /api/threads/:name/tag and /untag — put a tag on a Photon
+  // or Atom conversation, or take one off. The body carries the tag;
+  // it is normalized (trimmed, whitespace collapsed, 24 characters)
+  // and an empty tag is a 400. Tagging is idempotent, and untagging
+  // a tag the conversation does not carry is a clean no-op.
+  const threadTagMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/(tag|untag)$/);
+  if (threadTagMatch && method === "POST") {
+    const photon = threadTagMatch[1];
+    const verb = threadTagMatch[2];
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    const tag = normalizeThreadTag(String((body as any).tag ?? ""));
+    if (!tag) return bad("tag required", 400);
+    if (verb === "tag") addThreadTag(accountId, photon, tag);
+    else removeThreadTag(accountId, photon, tag);
+    return json({
+      ok: true,
+      photon,
+      tag,
+      tags: listTagsForThread(accountId, photon),
+      allTags: listThreadTags(accountId),
+    });
   }
 
   // POST /api/threads/:name/delete — delete this account's whole

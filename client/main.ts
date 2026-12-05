@@ -172,6 +172,22 @@ async function loadThreadNotesList(): Promise<void> {
   const r = await api.threadNotes();
   if (r && r.ok && Array.isArray(r.notes)) threadNotesList = r.notes;
 }
+// Every tag on every conversation for this account — the Chat
+// front's Tags card, gathering conversations by what they are for.
+let threadTagsList: { name: string; tag: string; created_at: string }[] = [];
+
+async function loadThreadTagsList(): Promise<void> {
+  const r = await api.threadTags();
+  if (r && r.ok && Array.isArray(r.tags)) threadTagsList = r.tags;
+}
+// The tags on the open thread, so the thread head can show them and
+// offer each one's removal.
+let threadTags: string[] = [];
+
+async function loadThreadTags(name: string): Promise<void> {
+  const r = await api.threadTagsFor(name);
+  threadTags = r && r.ok && Array.isArray(r.tags) ? r.tags : [];
+}
 // Starred messages: the ids starred in the open thread, so each
 // message can show its Star/Unstar control, and every starred
 // message across Faces for the Chat front's Starred view.
@@ -1408,6 +1424,31 @@ function renderChatFront(): string {
           .join("")}
       </div>`
     : "";
+  // The Tags view across Faces: every tag the owner uses, with the
+  // conversations carrying it, each row opening that conversation.
+  // Like the notes view above, the card isn't there when there is
+  // nothing to show.
+  const tagsByTag = new Map<string, { name: string; tag: string; created_at: string }[]>();
+  for (const entry of threadTagsList) {
+    const rows = tagsByTag.get(entry.tag) || [];
+    rows.push(entry);
+    tagsByTag.set(entry.tag, rows);
+  }
+  const tagsHtml = threadTagsList.length
+    ? `<div class="card" id="thread-tags">
+        <h3>Tags</h3>
+        ${[...tagsByTag.entries()]
+          .map(
+            ([tag, rows]) => `<p class="front-tag-group"><span class="front-tag-name">${esc(tag)}</span></p>` +
+              rows
+                .map(
+                  (n) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(n.name || ""))}"><span class="inbox-subject">${esc(displayTitleForName(String(n.name || "")))}</span><span class="inbox-meta">Tagged · ${esc(fmtWhen(String(n.created_at || "")))}</span></button>`,
+                )
+                .join(""),
+          )
+          .join("")}
+      </div>`
+    : "";
   const searchResultsHtml =
     conversationSearchResults === null
       ? ""
@@ -1441,6 +1482,7 @@ function renderChatFront(): string {
     ${pinnedHtml}
     ${notesHtml}
     ${starredHtml}
+    ${tagsHtml}
     ${searchHtml}
     ${ownedHtml}
   </section>`;
@@ -1515,10 +1557,12 @@ function renderChatThread(): string {
         <span class="thread-tag">${esc(p.tagline)}</span>
         ${customized ? `<span class="thread-voice">Voice: ${esc(voiceNameOf(p.name))}</span>` : ""}
         ${threadNote ? `<span class="thread-note">Note: ${esc(threadNote)}</span>` : ""}
+        ${threadTags.length ? `<span class="thread-tags">${threadTags.map((tag) => `<span class="thread-tag-chip">${esc(tag)} <button class="thread-tag-remove" data-action="remove-thread-tag" data-photon="${esc(p.name)}" data-tag="${esc(tag)}" aria-label="Remove the ${esc(tag)} tag">×</button></span>`).join("")}</span>` : ""}
       </div>
       <a class="btn small" href="${esc(api.threadExportUrl(p.name))}" download>Export</a>
       <button class="btn small" data-action="edit-thread-title" data-photon="${esc(p.name)}">Rename</button>
       <button class="btn small" data-action="edit-thread-note" data-photon="${esc(p.name)}">Note</button>
+      <button class="btn small" data-action="add-thread-tag" data-photon="${esc(p.name)}">Tag</button>
       <button class="btn small" data-action="${isPinnedFace(p.name) ? "unpin-face" : "pin-face"}" data-photon="${esc(p.name)}">${isPinnedFace(p.name) ? "Unpin" : "Pin"}</button>
       <div class="thread-menu">
         <button type="button" class="thread-menu-btn" data-action="thread-menu-toggle" aria-expanded="false" aria-label="More options">···</button>
@@ -1717,6 +1761,7 @@ async function openThread(name: string) {
   await loadPinnedFaces();
   await loadThreadNote(name);
   await loadThreadTitle(name);
+  await loadThreadTags(name);
   await loadThreadStarred(name);
   render();
   scrollMessages();
@@ -3965,6 +4010,7 @@ async function refreshState(): Promise<boolean> {
     await loadPinnedFaces();
     await loadThreadNotesList();
     await loadThreadTitlesList();
+    await loadThreadTagsList();
     await loadStarredMessagesList();
     // The side lives on the account: the account wins over the device
     // cache. When the account has no side yet but this device picked
@@ -4770,6 +4816,36 @@ document.addEventListener("click", async (e) => {
         render();
       }
     }
+  } else if (action === "add-thread-tag") {
+    const name = t.dataset.photon || "";
+    if (name) {
+      const next = window.prompt(`Tag for your conversation with ${name} — a short label for what it is for:`, "");
+      if (next !== null && next.trim()) {
+        const r = await api.addThreadTag(name, next);
+        if (r && r.ok) {
+          threadTags = Array.isArray(r.tags) ? r.tags : [...threadTags, next.trim()];
+          toast("Tag added.");
+          await loadThreadTagsList();
+        } else {
+          toast(r?.message || "That tag didn't save. Try again.", "err");
+        }
+        render();
+      }
+    }
+  } else if (action === "remove-thread-tag") {
+    const name = t.dataset.photon || "";
+    const tag = t.dataset.tag || "";
+    if (name && tag) {
+      const r = await api.removeThreadTag(name, tag);
+      if (r && r.ok) {
+        threadTags = Array.isArray(r.tags) ? r.tags : threadTags.filter((x) => x !== tag);
+        toast("Tag removed.");
+        await loadThreadTagsList();
+      } else {
+        toast(r?.message || "That tag didn't come off. Try again.", "err");
+      }
+      render();
+    }
   } else if (action === "delete-thread") {
     const name = t.dataset.photon || "";
     if (!name) return;
@@ -4788,6 +4864,8 @@ document.addEventListener("click", async (e) => {
         : pinnedFaces.filter((x) => x !== name);
       threadNote = "";
       threadTitle = "";
+      threadTags = [];
+      threadTagsList = threadTagsList.filter((x) => x.name !== name);
       threadTitlesList = threadTitlesList.filter((x) => x.name !== name);
       threadStarredIds = [];
       starredMessagesList = starredMessagesList.filter((s) => s.photon !== name);

@@ -174,6 +174,25 @@ export const api = {
   // the Chat front can show each conversation under its own title.
   threadTitles: () =>
     req(`/api/threads/titles?accountId=${encodeURIComponent(getAccountId())}`),
+  // Tags on a conversation: short labels that gather conversations
+  // by what they are for, for this account only. Tagging twice is
+  // the same tag; an empty tag is refused by the server.
+  threadTagsFor: (photon: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/tags?accountId=${encodeURIComponent(getAccountId())}`),
+  addThreadTag: (photon: string, tag: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/tag`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), tag }),
+    }),
+  removeThreadTag: (photon: string, tag: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/untag`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), tag }),
+    }),
+  // Every tag on every conversation for this account — the Chat
+  // front's Tags card across Faces.
+  threadTags: () =>
+    req(`/api/threads/tags?accountId=${encodeURIComponent(getAccountId())}`),
   // Delete a conversation: every stored message with this Face, for
   // this account only. The Face itself and its customization stay.
   threadDelete: (photon: string) =>

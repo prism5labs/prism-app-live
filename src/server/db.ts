@@ -201,6 +201,13 @@ CREATE TABLE IF NOT EXISTS thread_titles (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (account_id, name)
 );
+CREATE TABLE IF NOT EXISTS thread_tags (
+  account_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, name, tag)
+);
 -- Structured memory facts (Stage 3, Nov 30, 2026): short facts the
 -- assistant remembers about the owner, saved in chat (the remember
 -- tool) or in Settings → Memory in You. One row per fact; the owner
@@ -342,6 +349,8 @@ try {
     db.query(`DELETE FROM pinned_faces WHERE photon = ?`).run(oldName);
     db.query(`UPDATE OR IGNORE starred_messages SET photon = ? WHERE photon = ?`).run(newName, oldName);
     db.query(`DELETE FROM starred_messages WHERE photon = ?`).run(oldName);
+    db.query(`UPDATE OR IGNORE thread_tags SET name = ? WHERE name = ?`).run(newName, oldName);
+    db.query(`DELETE FROM thread_tags WHERE name = ?`).run(oldName);
     db.query(`UPDATE owned SET ref = ? WHERE kind = 'atom' AND ref = ?`).run(newName, oldName);
   }
 } catch (err) {
@@ -894,6 +903,7 @@ export function deleteThread(accountId: string, photon: string): number {
   db.query(`DELETE FROM pinned_faces WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   db.query(`DELETE FROM thread_notes WHERE account_id = ? AND name = ?`).run(accountId, photon);
   db.query(`DELETE FROM thread_titles WHERE account_id = ? AND name = ?`).run(accountId, photon);
+  db.query(`DELETE FROM thread_tags WHERE account_id = ? AND name = ?`).run(accountId, photon);
   db.query(`DELETE FROM starred_messages WHERE account_id = ? AND photon = ?`).run(accountId, photon);
   return removed.changes;
 }
@@ -1050,6 +1060,66 @@ export function isFacePinned(accountId: string, photon: string): boolean {
     .query(`SELECT 1 AS x FROM pinned_faces WHERE account_id = ? AND photon = ?`)
     .get(accountId, photon) as any;
   return !!row;
+}
+
+// --- Thread tags ---
+// A short label the owner puts on a Photon or Atom conversation, so
+// conversations can be gathered by what they are for ("work",
+// "family", "the book") on the Chat front. A conversation can carry
+// several tags and a tag can gather several conversations. Tags are
+// normalized the same way everywhere: trimmed, inner whitespace
+// collapsed, capped at 24 characters; an empty tag is no tag at all.
+// Tagging is idempotent — tagging twice is the same tag — and every
+// query is scoped by account, so one account's tags never surface
+// for another. Deleting a conversation clears its tags (see
+// deleteThread), and Atom renames carry tags as they carry pins.
+export function normalizeThreadTag(tag: string): string {
+  return String(tag || "").trim().replace(/\s+/g, " ").slice(0, 24);
+}
+
+export function addThreadTag(accountId: string, name: string, tag: string): string {
+  const clean = normalizeThreadTag(tag);
+  if (!clean) return "";
+  const now = new Date().toISOString();
+  db.query(
+    `INSERT OR IGNORE INTO thread_tags (account_id, name, tag, created_at) VALUES (?, ?, ?, ?)`,
+  ).run(accountId, name, clean, now);
+  return clean;
+}
+
+export function removeThreadTag(accountId: string, name: string, tag: string): void {
+  const clean = normalizeThreadTag(tag);
+  if (!clean) return;
+  db.query(`DELETE FROM thread_tags WHERE account_id = ? AND name = ? AND tag = ?`).run(accountId, name, clean);
+}
+
+export function listTagsForThread(accountId: string, name: string): string[] {
+  const rows = db
+    .query(`SELECT tag FROM thread_tags WHERE account_id = ? AND name = ? ORDER BY created_at ASC, rowid ASC`)
+    .all(accountId, name) as { tag: string }[];
+  return rows.map((r) => r.tag);
+}
+
+export function isThreadTagged(accountId: string, name: string, tag: string): boolean {
+  const clean = normalizeThreadTag(tag);
+  if (!clean) return false;
+  const row = db
+    .query(`SELECT 1 AS x FROM thread_tags WHERE account_id = ? AND name = ? AND tag = ?`)
+    .get(accountId, name, clean) as any;
+  return !!row;
+}
+
+export type ThreadTagEntry = { name: string; tag: string; created_at: string };
+
+export function listThreadTags(accountId: string): ThreadTagEntry[] {
+  const rows = db
+    .query(
+      `SELECT name, tag, created_at FROM thread_tags
+       WHERE account_id = ?
+       ORDER BY tag COLLATE NOCASE ASC, created_at ASC, rowid ASC`,
+    )
+    .all(accountId) as any[];
+  return rows.map((r) => ({ name: r.name, tag: r.tag, created_at: r.created_at }));
 }
 
 // --- Starred messages ---
