@@ -1,5 +1,5 @@
 // Client render smoke test (jsdom). Loads the real built bundle against the
-// running server and checks the four tabs render, then drives the redeem box.
+// running server and checks the five tabs render, then drives the redeem box.
 // Usage: bun scripts/test-render.ts (server must be running on :3100)
 import { JSDOM } from "jsdom";
 import { readFileSync } from "node:fs";
@@ -75,11 +75,11 @@ function check(name: string, cond: boolean, detail = "") {
   if (!cond) process.exitCode = 1;
 }
 
-const ok = await waitFor(() => window.document.querySelectorAll("#nav .nav-btn").length === 4);
-check("nav renders 4 tabs", ok, `found ${window.document.querySelectorAll("#nav .nav-btn").length}`);
+const ok = await waitFor(() => window.document.querySelectorAll("#nav .nav-btn").length === 5);
+check("nav renders 5 tabs", ok, `found ${window.document.querySelectorAll("#nav .nav-btn").length}`);
 check(
-  "nav tabs are Chat, Connected, Store, You",
-  [...window.document.querySelectorAll("#nav .nav-btn")].map((b) => b.textContent).join("|") === "Chat|Connected|Store|You",
+  "nav tabs are Connected, Store, Chat, Purchases, You — Chat in the middle",
+  [...window.document.querySelectorAll("#nav .nav-btn")].map((b) => b.textContent).join("|") === "Connected|Store|Chat|Purchases|You",
   [...window.document.querySelectorAll("#nav .nav-btn")].map((b) => b.textContent).join("|"),
 );
 check("front page greeting", text("#view").includes("Howdy, neighbor!"));
@@ -149,6 +149,29 @@ await waitFor(
 check("redeem unlocks unlimited chat", window.document.querySelector(".meter-line")?.textContent === "Unlimited chat");
 check("redeem shows owned list", text("#view").includes("Supernova Prism"));
 
+// My Purchases: the new tab lists what the account owns, plainly by
+// name, with no prices — and a Face's Chat button there moves to
+// the Chat tab and opens that Face (the customization steps are
+// offered first, as everywhere else).
+const purchasesBtn = [...window.document.querySelectorAll("#nav .nav-btn")].find(
+  (b) => b.textContent === "Purchases",
+) as HTMLElement;
+purchasesBtn.click();
+await waitFor(() => text("#view").includes("My Purchases"));
+check("purchases shows the My Purchases title", text("#view").includes("My Purchases"));
+check("purchases lists an owned Supernova", text("#view").includes("Supernova Prism"));
+check("purchases lists an owned Nova", text("#view").includes("Nova Mabel"));
+check("purchases lists an owned product", text("#view").includes("Satellite"));
+check("purchases shows no prices", !text("#view").includes("$"));
+const purchasesChatBtn = window.document.querySelector('[data-action="purchases-chat"][data-photon="Prism"]') as HTMLElement;
+check("purchases gives a Face a Chat button", !!purchasesChatBtn);
+purchasesChatBtn.click();
+await waitFor(() => !!window.document.querySelector('[data-action="custom-skip-all"]'));
+const skipAllFromPurchases = window.document.querySelector('[data-action="custom-skip-all"]') as HTMLElement;
+skipAllFromPurchases.click();
+await waitFor(() => !!window.document.querySelector("#chat-form"));
+check("purchases Chat button opens the thread", !!window.document.querySelector("#chat-form"));
+
 // Back to Chat: the ruled homepage (Neil, Nov 28, 2026, shipped in
 // v89 and still the design in v92) carries NO roster. The vending
 // machines that paraded every owned Photon and Atom on the front are
@@ -206,6 +229,37 @@ atomChatBtn.click();
 await waitFor(() => !!window.document.querySelector("#chat-form"));
 check("atom thread view opens", !!window.document.querySelector("#chat-form"));
 check("atom thread shows the Atom intro", text("#view").includes("I keep your inbox sorted"));
+// The Face switch (Dec 8, 2026): the thread head's dropdown lists
+// every Face this account can chat with — all 24 after the redeem —
+// set to the Face whose thread is open. Picking another Face moves
+// the conversation to it; picking Mabel again moves back.
+const faceSwitch = window.document.querySelector("#face-switch") as HTMLSelectElement;
+check("thread head has the Face switch", !!faceSwitch);
+check(
+  "face switch lists all 24 Faces",
+  faceSwitch ? faceSwitch.options.length === 24 : false,
+  `found ${faceSwitch ? faceSwitch.options.length : 0}`,
+);
+check("face switch is set to the open Face", faceSwitch ? faceSwitch.value === "Mabel" : false, faceSwitch ? faceSwitch.value : "");
+faceSwitch.value = "Hazel";
+faceSwitch.dispatchEvent(new window.Event("change", { bubbles: true }));
+await waitFor(
+  () => (window.document.querySelector("#chat-input") as HTMLInputElement)?.placeholder === "Ask Nova Hazel anything…",
+);
+check(
+  "face switch moves the conversation to Hazel",
+  (window.document.querySelector("#chat-input") as HTMLInputElement)?.placeholder === "Ask Nova Hazel anything…",
+);
+const faceSwitch2 = window.document.querySelector("#face-switch") as HTMLSelectElement;
+faceSwitch2.value = "Mabel";
+faceSwitch2.dispatchEvent(new window.Event("change", { bubbles: true }));
+await waitFor(
+  () => (window.document.querySelector("#chat-input") as HTMLInputElement)?.placeholder === "Ask Nova Mabel anything…",
+);
+check(
+  "face switch moves back to Mabel",
+  (window.document.querySelector("#chat-input") as HTMLInputElement)?.placeholder === "Ask Nova Mabel anything…",
+);
 const atomInput = window.document.querySelector("#chat-input") as HTMLInputElement;
 atomInput.value = "Hello from the render test";
 const atomForm = window.document.querySelector("#chat-form") as HTMLFormElement;
@@ -259,6 +313,35 @@ await waitFor(
   8000,
 );
 check("meter still unlimited after a chat", window.document.querySelector(".meter-line")?.textContent === "Unlimited chat");
+
+// Chat first (Dec 8, 2026): a fresh boot for an account that owns
+// Faces lands in the conversation itself, not on the front page —
+// the first Face's thread (Prism, the first Supernova) is already
+// open with its composer ready, and the Face switch at its head is
+// set to that Face. A second window stands in for the fresh boot,
+// seeded with the same account id.
+const accountId = window.localStorage.getItem("prism5.accountId") || "";
+const dom2 = new JSDOM(html, {
+  url: BASE + "/",
+  runScripts: "outside-only",
+  pretendToBeVisual: true,
+});
+const window2 = dom2.window as any;
+window2.matchMedia = () => ({
+  matches: false,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+});
+window2.fetch = (window as any).fetch;
+window2.localStorage.setItem("prism5.accountId", accountId);
+window2.eval(js);
+const landed = await waitFor(() => !!window2.document.querySelector("#chat-form"), 8000);
+check("boot lands in a conversation", landed);
+check(
+  "boot thread is the first Face",
+  window2.document.querySelector("#face-switch")?.value === "Prism",
+  window2.document.querySelector("#face-switch")?.value || "",
+);
 
 check("no console errors from the app", errors.length === 0, errors.join(" | ").slice(0, 500));
 console.log("done");

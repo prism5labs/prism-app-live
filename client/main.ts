@@ -1,8 +1,11 @@
-// Prism 5 — standalone client. Four places, each a different kind of
-// thing (redesign, Nov 19, 2026): Chat (talk to your Faces, start the
-// day), Connected (every connection, with its state, plus the inboxes
-// themselves), Store (the only place to buy or redeem), You (your
-// account and how the app behaves — nothing for sale here).
+// Prism 5 — standalone client. Five places, each a different kind of
+// thing (redesign, Nov 19, 2026; My Purchases added Dec 8, 2026):
+// Connected (every connection, with its state, plus the inboxes
+// themselves), Store (the only place to buy or redeem), Chat (talk
+// to your Faces, start the day — the middle tab, and where the app
+// opens), My Purchases (what you own, plainly listed — nothing for
+// sale there), You (your account and how the app behaves — nothing
+// for sale here).
 // No provider or model names appear anywhere in the visible copy.
 
 import { api, getAccountId, setAccountId, clearAccountId } from "./api";
@@ -20,7 +23,7 @@ import { VOICES, TUNING_QUESTIONS, LOOK_SETS, voiceById, lookSetById, tuningStyl
 // runs leaves the splash over the app forever.
 (window as any).__prismMainLoaded = true;
 
-type Tab = "chat" | "connected" | "store" | "you";
+type Tab = "connected" | "store" | "chat" | "purchases" | "you";
 
 // Per-Photon customization, saved on the server (state.customizations).
 // Null row means the owner has not started customizing that Photon yet.
@@ -162,6 +165,27 @@ function titleForName(name: string): string {
 
 function displayTitleForName(name: string): string {
   return titleForName(name) || labelForName(name);
+}
+
+// The Faces this account can chat with, in the order the chat
+// presents them: owned Supernovas first, then owned Novas. The
+// ownership rule is the server's own (ownsChatName in src/server.ts):
+// a Supernova chats on its own owned row or the free code; a Nova
+// chats on its own owned row, the Nova product (which opens every
+// Nova), or the free code. The client only mirrors that gate for
+// presentation — the server still refuses a chat it does not own.
+function chatableFaces(): { name: string; label: string; isAtom: boolean }[] {
+  const faces: { name: string; label: string; isAtom: boolean }[] = [];
+  const allOwned = state?.freeCode === true;
+  for (const p of (state?.supernovas || []) as any[]) {
+    if (allOwned || p.owned) faces.push({ name: p.name, label: superLabel(p), isAtom: false });
+  }
+  const ownsEveryAtom = allOwned || (state?.ownedProducts || []).includes("nova");
+  for (const a of ATOMS) {
+    if (ownsEveryAtom || (state?.ownedNovas || []).includes(a.name))
+      faces.push({ name: a.name, label: novaLabel(a), isAtom: true });
+  }
+  return faces;
 }
 // Every conversation carrying a note for this account, most recently
 // noted first — the Chat front's notes view, so a note can be found
@@ -388,6 +412,7 @@ const NAV_ICONS: Record<Tab, string> = {
   chat: `<svg viewBox="0 0 24 24" fill="none"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
   connected: `<svg viewBox="0 0 24 24" fill="none"><path d="M3 13h5l2 3h4l2-3h5M4 6h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
   store: `<svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16l-1.5 12a1 1 0 0 1-1 .9h-11a1 1 0 0 1-1-.9L4 7Z M8 10V6a4 4 0 0 1 8 0v4" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  purchases: `<svg viewBox="0 0 24 24" fill="none"><path d="M20.59 13.41 11 3H4v7l9.59 9.59a2 2 0 0 0 2.82 0l4.18-4.18a2 2 0 0 0 0-2.82Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="7.5" cy="7.5" r="1.4" fill="currentColor"/></svg>`,
   you: `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="2"/><path d="M4 21a8 8 0 0 1 16 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
 };
 
@@ -1515,6 +1540,12 @@ function renderChatThread(): string {
   if (!p) return renderChatFront();
   const isAtom = !!atom;
   const face = isAtom ? novaLabel(p) : superLabel(p);
+  // The thread head's dropdown lists every Face this account can
+  // chat with. The open thread's own Face is always among them, even
+  // if a state refresh landed mid-conversation without it.
+  const switchFaces = chatableFaces();
+  if (!switchFaces.some((f) => f.name === p.name))
+    switchFaces.unshift({ name: p.name, label: face, isAtom });
   const portrait = isAtom ? p.name : portraitNameOf(p);
   const portraitImg = (size: number) =>
     isAtom ? atomPortraitHtml(portrait, size) : portraitHtml(portrait, size);
@@ -1552,8 +1583,13 @@ function renderChatThread(): string {
     <div class="thread-head">
       <button class="back-btn" data-action="back-to-front">← <span>${isAtom ? "Back" : "All Supernovas"}</span></button>
       <div class="thread-title">
-        <h2>${esc(threadTitle || face)}</h2>
-        ${threadTitle ? `<span class="thread-custom-title">${esc(face)}</span>` : ""}
+        <select id="face-switch" class="face-switch" aria-label="Choose who to chat with">${switchFaces
+          .map(
+            (f) =>
+              `<option value="${esc(f.name)}"${f.name === p.name ? " selected" : ""}>${esc(f.label)}</option>`,
+          )
+          .join("")}</select>
+        ${threadTitle ? `<span class="thread-custom-title">${esc(threadTitle)}</span>` : ""}
         <span class="thread-tag">${esc(p.tagline)}</span>
         ${customized ? `<span class="thread-voice">Voice: ${esc(voiceNameOf(p.name))}</span>` : ""}
         ${threadNote ? `<span class="thread-note">Note: ${esc(threadNote)}</span>` : ""}
@@ -3765,6 +3801,55 @@ function sideCard(): string {
   </div>`;
 }
 
+// ---------- My Purchases ----------
+// What the signed-in account owns, in one place (Neil, Dec 8,
+// 2026): every Face, Launch, Spark and Plug on the account, listed
+// plainly by name. The source is the same state the You tab's "What
+// you own" reads — the server's owned rows for this account
+// (ownedSupernovas / ownedNovas / ownedProducts, plus the Upkeep
+// flag) — nothing new is invented here, and nothing is for sale on
+// this tab: no prices, only ownership. A Face row carries its Chat
+// button, so a purchase is one tap from its conversation.
+function renderPurchases(): string {
+  const ownedSupernovas: string[] = state?.ownedSupernovas || [];
+  const ownedNovas: string[] = state?.ownedNovas || [];
+  const ownedProducts: string[] = state?.ownedProducts || [];
+  const faceRows = [
+    ...ownedSupernovas.map(
+      (n) =>
+        `<li><span>Supernova ${esc(n)}</span><button class="btn small" data-action="purchases-chat" data-photon="${esc(n)}">Chat</button></li>`,
+    ),
+    ...ownedNovas.map(
+      (n) =>
+        `<li><span>Nova ${esc(n)}</span><button class="btn small" data-action="purchases-chat" data-atom="${esc(n)}">Chat</button></li>`,
+    ),
+  ];
+  const productRows = [
+    ...ownedProducts.map((s) => `<li><span>${esc(productDisplayName(s))}</span></li>`),
+    ...(state?.upkeep === true && !ownedProducts.includes("upkeep")
+      ? [`<li><span>Upkeep</span></li>`]
+      : []),
+  ];
+  const ownsAnything = faceRows.length > 0 || productRows.length > 0;
+  return `
+  <section>
+    <h1 class="page-title">My Purchases</h1>
+    <p class="page-lede">Everything you own in Prism 5, in one place.</p>
+    ${
+      ownsAnything
+        ? `<div class="card">
+      <h2>Yours</h2>
+      <ul class="owned-list purchases-list">${[...faceRows, ...productRows].join("")}</ul>
+    </div>`
+        : `<div class="card empty-panel">
+      <div class="card-head"><img class="mark" src="/brand/gem.jpg" alt=""><h2>Nothing here yet.</h2></div>
+      <p>When you pick up a Nova, a Supernova, or a Spark or Plug in the Store, it will show up here.</p>
+      <button class="btn store-outline store-btn" data-action="goto" data-tab="store">Browse the Store</button>
+    </div>`
+    }
+  </section>`;
+}
+
 function renderYou(): string {
   const ownedSupernovas: string[] = state?.ownedSupernovas || [];
   const ownedNovas: string[] = state?.ownedNovas || [];
@@ -3829,10 +3914,14 @@ function renderYou(): string {
 
 // ---------- Shell ----------
 function renderNav() {
+  // Five places, Chat in the middle (Neil, Dec 8, 2026): the
+  // conversation is the center of the app, with Connected and the
+  // Store on one side and My Purchases and You on the other.
   const tabs: { id: Tab; label: string }[] = [
-    { id: "chat", label: "Chat" },
     { id: "connected", label: "Connected" },
     { id: "store", label: "Store" },
+    { id: "chat", label: "Chat" },
+    { id: "purchases", label: "Purchases" },
     { id: "you", label: "You" },
   ];
   nav().innerHTML = tabs
@@ -3984,6 +4073,7 @@ function render() {
             : renderChatFront();
   else if (tab === "connected") v.innerHTML = renderConnected();
   else if (tab === "store") v.innerHTML = renderStore();
+  else if (tab === "purchases") v.innerHTML = renderPurchases();
   else v.innerHTML = renderYou();
   // Thread mode: a chat thread is a full-height flex column (see
   // body.is-thread in styles.css), so the keyboard never blocks the
@@ -4572,6 +4662,17 @@ document.addEventListener("click", async (e) => {
     const name = t.dataset.atom || "";
     dayOpen = false;
     if (name) openThread(name);
+  } else if (action === "purchases-chat") {
+    // A Face's Chat button on My Purchases: move to the Chat tab
+    // first (the open-* actions assume it), then open the thread
+    // the way the Chat front does.
+    const photonName = t.dataset.photon || "";
+    const atomName = t.dataset.atom || "";
+    dayOpen = false;
+    tab = "chat";
+    if (photonName) openPhoton(photonName);
+    else if (atomName) openThread(atomName);
+    else render();
   } else if (action === "machine-prev") {
     // A machine steps in place — no full re-render, so the page does
     // not jump and open Store sections stay open.
@@ -5484,6 +5585,22 @@ document.addEventListener("change", async (e) => {
   input.value = "";
 });
 
+// ---------- Face switch (the Chat thread's dropdown) ----------
+// Picking a name in the thread head's dropdown moves the
+// conversation to that Face: a Supernova opens the way its card
+// does (the customization steps are offered the first time), a
+// Nova opens its thread straight away. Picking the Face already
+// open changes nothing.
+document.addEventListener("change", (e) => {
+  const sel = e.target as HTMLSelectElement;
+  if (!sel || sel.id !== "face-switch") return;
+  const name = sel.value;
+  if (!name || name === activePhoton) return;
+  dayOpen = false;
+  if (PHOTONS.some((x) => x.name === name)) openPhoton(name);
+  else openThread(name);
+});
+
 // ---------- IMAP provider select ----------
 // The custom mail-server field only matters for Other: Yahoo and Apple
 // Mail fill their own server in. Show it when Other is picked, hide it
@@ -5993,7 +6110,7 @@ function hideChooser(): void {
   // installed copy asking for Inboxes or Upkeep gets Connected or You.
   if (t === "inboxes") tab = "connected";
   else if (t === "upkeep") tab = "you";
-  else if (t === "connected" || t === "store" || t === "you" || t === "chat") tab = t as Tab;
+  else if (t === "connected" || t === "store" || t === "you" || t === "chat" || t === "purchases") tab = t as Tab;
   // The connect-return flags are set here, before the first render, so
   // the confirmation banner (or the plain-word error with its retry)
   // is already in the Connected tab the owner lands on — not painted in
@@ -6132,6 +6249,18 @@ function hideChooser(): void {
   render();
   if (returning) dismissSplashFast();
   maybeShowChooser();
+  // Chat first (Neil, Dec 8, 2026): the app opens into the
+  // conversation, not onto a front page to pick from. When this
+  // account owns a Face and the owner landed on Chat, open the
+  // first Face's thread right away, so they can just start talking.
+  // The dropdown at the top of the thread moves between Faces from
+  // there, and the back button still returns to the front. A thread
+  // opens directly — the customization steps stay one tap away in
+  // the thread's own menu, and never stand in front of the chat.
+  if (tab === "chat" && !activePhoton && !customizePhoton && state) {
+    const firstFace = chatableFaces()[0];
+    if (firstFace) void openThread(firstFace.name);
+  }
   const gmail = gmailParam;
   if (gmail === "connected") toast("Gmail account connected.");
   if (gmail === "error") toast("Gmail sign-in didn't finish. Try again.", "err");

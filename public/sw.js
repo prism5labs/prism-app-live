@@ -1,4 +1,10 @@
 // Prism 5 service worker.
+// CACHE v102: bumped Dec 8, 2026 for the chat-first build — five
+// tabs with Chat in the middle and My Purchases added, the app
+// opening straight into the conversation, and the thread head's
+// dropdown for choosing who you are chatting with. The cache bump
+// makes existing installs fetch the new main.js and styles.css
+// instead of serving the cached ones.
 // CACHE v50: bumped Nov 21, 2026 — the opening film slimmed again to
 // ~550 kbps (713 KB) so it plays in real time on a slow connection.
 // CACHE v49: bumped Nov 21, 2026 for the opening film re-encode — the
@@ -390,7 +396,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v101";
+const CACHE = "prism5-v102";
 // v97 (Nov 28, 2026): server-only change — the website's app
 // downloads are gated behind Google sign-in (/api/download/*). No
 // client change; the bump is the house rule for every build.

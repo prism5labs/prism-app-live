@@ -681,6 +681,22 @@ textarea { width: 100%; resize: vertical; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The Face switch: the thread head's dropdown, picking who you are
+   chatting with. It sits where the thread's title stood, so it
+   carries the title's own type — a working control, not a label. */
+.face-switch {
+  font-family: "Libre Franklin", sans-serif;
+  font-weight: 800;
+  font-size: var(--t-card);
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  padding: 2px 4px 2px 0;
+  margin-bottom: 0;
+  max-width: 100%;
+  cursor: pointer;
+}
 .thread-tag { display: block; font-size: var(--t-caption); font-weight: 700; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thread-voice { display: block; font-size: var(--t-caption); font-weight: 700; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -1538,6 +1554,8 @@ html.kb-open body.is-thread .thread-note { display: none; }
 .meter-line { font-family: "Libre Franklin", sans-serif; font-weight: 800; color: var(--teal); }
 .owned-list, .included-list { margin: 0 0 12px; padding-left: 20px; }
 .owned-list li, .included-list li { margin-bottom: 4px; }
+/* My Purchases: a Face row pairs its name with its Chat button. */
+.purchases-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
 /* Bottom nav: gallery tab bar, paper with a hairline top edge.
    Phone shape: top corners round like the phone's frame, and the
