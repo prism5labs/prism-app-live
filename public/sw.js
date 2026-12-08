@@ -1,4 +1,10 @@
 // Prism 5 service worker.
+// CACHE v103: bumped Dec 8, 2026 for the chat declutter — the
+// thread head is back, the Face switch and one menu; the portrait
+// is superimposed over the conversation instead of a framed stage;
+// replies carry no per-message avatars; the star is a ghost mark
+// on the message's corner; Rename, Note, Tag, Pin, Export and
+// Look something up live in the overflow menu.
 // CACHE v102: bumped Dec 8, 2026 for the chat-first build — five
 // tabs with Chat in the middle and My Purchases added, the app
 // opening straight into the conversation, and the thread head's
@@ -396,7 +402,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v102";
+const CACHE = "prism5-v103";
 // v97 (Nov 28, 2026): server-only change — the website's app
 // downloads are gated behind Google sign-in (/api/download/*). No
 // client change; the bump is the house rule for every build.

@@ -204,9 +204,14 @@ async function loadThreadTagsList(): Promise<void> {
   const r = await api.threadTags();
   if (r && r.ok && Array.isArray(r.tags)) threadTagsList = r.tags;
 }
-// The tags on the open thread, so the thread head can show them and
-// offer each one's removal.
+// The tags on the open thread, shown in the thread's overflow menu,
+// which offers each one's removal.
 let threadTags: string[] = [];
+
+// Whether the composer's "Look something up" row is open in the
+// thread. It lives behind the overflow menu now (Dec 8, 2026
+// declutter): closed, the dock is the composer alone.
+let researchOpen = false;
 
 async function loadThreadTags(name: string): Promise<void> {
   const r = await api.threadTagsFor(name);
@@ -1520,11 +1525,7 @@ function renderChatFront(): string {
 function backstoryBlock(photon: string): string {
   const story = (state as any)?.backstories?.[photon];
   if (!story) return "";
-  const p = PHOTONS.find((x) => x.name === photon);
-  const portrait = p
-    ? portraitHtml(portraitNameOf(p), 28)
-    : atomPortraitHtml(photon, 28);
-  return `<div class="msg bot">${portrait}<div><p><b>How ${esc(labelForName(photon))} began.</b></p><p>${esc(story)}</p></div></div>`;
+  return `<div class="msg bot"><div><p><b>How ${esc(labelForName(photon))} began.</b></p><p>${esc(story)}</p></div></div>`;
 }
 
 // ---------- Chat thread ----------
@@ -1559,18 +1560,23 @@ function renderChatThread(): string {
   // until the first words land, so the conversation never sits
   // silent after the owner writes. It fades out as the reply begins
   // (appendStreamingText), per the FADE RULE.
+  // Replies are plain text now (Dec 8, 2026 declutter): no avatar
+  // rides on every message — the Face's presence is the portrait
+  // superimposed over the top of the conversation, below.
   const botMsg = (text: string, streaming = false) =>
-    `<div class="msg bot${streaming ? " streaming" : ""}">${portraitImg(28)}<div><p>${text ? esc(text) : `<span class="waiting" role="status"><span class="atom" aria-hidden="true"><span class="atom-ring"><span class="atom-electron"></span></span><span class="atom-core"></span></span><span class="waiting-line">${esc(face)} is on it…</span></span>`}</p></div></div>`;
+    `<div class="msg bot${streaming ? " streaming" : ""}"><p>${text ? esc(text) : `<span class="waiting" role="status"><span class="atom" aria-hidden="true"><span class="atom-ring"><span class="atom-electron"></span></span><span class="atom-core"></span></span><span class="waiting-line">${esc(face)} is on it…</span></span>`}</p></div>`;
+  // The star is a small ghost mark superimposed on the message's
+  // corner, not a labelled button standing under every message.
   const starBtn = (m: any) =>
     typeof m.id === "number"
-      ? `<button class="btn small" data-action="${isStarredMessage(m.id) ? "unstar-message" : "star-message"}" data-photon="${esc(p.name)}" data-message-id="${esc(String(m.id))}">${isStarredMessage(m.id) ? "Unstar" : "Star"}</button>`
+      ? `<button class="star-btn${isStarredMessage(m.id) ? " starred" : ""}" data-action="${isStarredMessage(m.id) ? "unstar-message" : "star-message"}" data-photon="${esc(p.name)}" data-message-id="${esc(String(m.id))}" aria-label="${isStarredMessage(m.id) ? "Unstar this message" : "Star this message"}" title="${isStarredMessage(m.id) ? "Unstar" : "Star"}">${isStarredMessage(m.id) ? "★" : "☆"}</button>`
       : "";
   const msgs = threadMessages.length
     ? threadMessages
         .map((m: any) =>
           m.role === "user"
-            ? `<div class="msg user"><p>${esc(m.content)}</p></div>${starBtn(m)}`
-            : botMsg(m.content, !!m.streaming) + starBtn(m),
+            ? `<div class="msg-row"><div class="msg user"><p>${esc(m.content)}</p></div>${starBtn(m)}</div>`
+            : `<div class="msg-row">${botMsg(m.content, !!m.streaming)}${starBtn(m)}</div>`,
         )
         .join("")
     // Empty thread: the helper introduces itself, who it is and what it
@@ -1578,6 +1584,14 @@ function renderChatThread(): string {
     // saved into the thread. A signed-in owner also sees how this
     // helper began — the backstory from the day the account was created.
     : botMsg(p.intro.replaceAll("{name}", face)) + backstoryBlock(p.name);
+  // The thread's particulars — the tagline, the chosen voice, the
+  // owner's note and tags — live at the top of the overflow menu
+  // now, not stacked in the header (Dec 8, 2026 declutter).
+  const menuInfo = `
+          <span class="thread-menu-info">${esc(p.tagline)}</span>
+          ${customized ? `<span class="thread-menu-info">Voice: ${esc(voiceNameOf(p.name))}</span>` : ""}
+          ${threadNote ? `<span class="thread-menu-info">Note: ${esc(threadNote)}</span>` : ""}
+          ${threadTags.length ? `<span class="thread-tags">${threadTags.map((tag) => `<span class="thread-tag-chip">${esc(tag)} <button class="thread-tag-remove" data-action="remove-thread-tag" data-photon="${esc(p.name)}" data-tag="${esc(tag)}" aria-label="Remove the ${esc(tag)} tag">×</button></span>`).join("")}</span>` : ""}`;
   return `
   <section class="thread${look ? ` look-${look.id}` : ""}">
     <div class="thread-head">
@@ -1590,19 +1604,17 @@ function renderChatThread(): string {
           )
           .join("")}</select>
         ${threadTitle ? `<span class="thread-custom-title">${esc(threadTitle)}</span>` : ""}
-        <span class="thread-tag">${esc(p.tagline)}</span>
-        ${customized ? `<span class="thread-voice">Voice: ${esc(voiceNameOf(p.name))}</span>` : ""}
-        ${threadNote ? `<span class="thread-note">Note: ${esc(threadNote)}</span>` : ""}
-        ${threadTags.length ? `<span class="thread-tags">${threadTags.map((tag) => `<span class="thread-tag-chip">${esc(tag)} <button class="thread-tag-remove" data-action="remove-thread-tag" data-photon="${esc(p.name)}" data-tag="${esc(tag)}" aria-label="Remove the ${esc(tag)} tag">×</button></span>`).join("")}</span>` : ""}
       </div>
-      <a class="btn small" href="${esc(api.threadExportUrl(p.name))}" download>Export</a>
-      <button class="btn small" data-action="edit-thread-title" data-photon="${esc(p.name)}">Rename</button>
-      <button class="btn small" data-action="edit-thread-note" data-photon="${esc(p.name)}">Note</button>
-      <button class="btn small" data-action="add-thread-tag" data-photon="${esc(p.name)}">Tag</button>
-      <button class="btn small" data-action="${isPinnedFace(p.name) ? "unpin-face" : "pin-face"}" data-photon="${esc(p.name)}">${isPinnedFace(p.name) ? "Unpin" : "Pin"}</button>
       <div class="thread-menu">
         <button type="button" class="thread-menu-btn" data-action="thread-menu-toggle" aria-expanded="false" aria-label="More options">···</button>
         <div class="thread-menu-list">
+          ${menuInfo}
+          <button class="btn small" data-action="research-toggle">Look something up</button>
+          <button class="btn small" data-action="edit-thread-title" data-photon="${esc(p.name)}">Rename</button>
+          <button class="btn small" data-action="edit-thread-note" data-photon="${esc(p.name)}">Note</button>
+          <button class="btn small" data-action="add-thread-tag" data-photon="${esc(p.name)}">Tag</button>
+          <button class="btn small" data-action="${isPinnedFace(p.name) ? "unpin-face" : "pin-face"}" data-photon="${esc(p.name)}">${isPinnedFace(p.name) ? "Unpin" : "Pin"}</button>
+          <a class="btn small" href="${esc(api.threadExportUrl(p.name))}" download>Export</a>
           ${isAtom ? "" : `<button class="btn small" data-action="customize" data-photon="${esc(p.name)}">Customize</button>
           <button class="btn small call" data-action="call" data-photon="${esc(p.name)}">Call · Upkeep</button>
           <button class="btn small" data-action="report-prism" data-photon="${esc(p.name)}">Report to Prism 5</button>`}
@@ -1610,7 +1622,7 @@ function renderChatThread(): string {
         </div>
       </div>
     </div>
-    <div class="thread-hero">${portraitImg(160)}</div>
+    <div class="thread-portrait" aria-hidden="true">${portraitImg(120)}</div>
     <div class="messages" id="messages">${msgs}</div>
     <div class="composer-dock">
       <div id="chat-error" class="chat-error" hidden></div>
@@ -1618,11 +1630,11 @@ function renderChatThread(): string {
         <input id="chat-input" type="text" placeholder="Ask ${esc(face)} anything…" autocomplete="off" aria-label="Message">
         <button class="send" type="submit" aria-label="Send message">${SEND_SVG}</button>
       </form>
-      <form id="research-form" class="research-row">
+      ${researchOpen ? `<form id="research-form" class="research-row">
         <input id="research-input" type="text" placeholder="Look something up live…" autocomplete="off" aria-label="Look something up live">
         <button class="btn small" type="submit">Look it up</button>
       </form>
-      <div id="research-results" class="research-results" hidden></div>
+      <div id="research-results" class="research-results" hidden></div>` : ""}
     </div>
   </section>`;
 }
@@ -1781,6 +1793,7 @@ async function openPhoton(name: string) {
 async function openThread(name: string) {
   activePhoton = name;
   customizePhoton = null;
+  researchOpen = false;
   threadMessages = [];
   threadNote = "";
   threadTitle = "";
@@ -4885,6 +4898,12 @@ document.addEventListener("click", async (e) => {
       }
       render();
     }
+  } else if (action === "research-toggle") {
+    // The "Look something up" row opens under the composer; the
+    // menu has done its job, so the re-render leaves it closed.
+    researchOpen = !researchOpen;
+    render();
+    if (researchOpen) document.getElementById("research-input")?.focus();
   } else if (action === "edit-thread-title") {
     const name = t.dataset.photon || "";
     if (name) {

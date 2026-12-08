@@ -611,7 +611,7 @@ textarea { width: 100%; resize: vertical; }
 .portrait img, .portrait svg { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 /* ---------- Chat thread: gallery-quiet, Claude-style replies ---------- */
-.thread { background: transparent; color: var(--ink); }
+.thread { background: transparent; color: var(--ink); position: relative; }
 .thread-head {
   display: flex;
   align-items: center;
@@ -620,35 +620,35 @@ textarea { width: 100%; resize: vertical; }
   padding: var(--space-3) var(--space-4) 10px;
   border-bottom: 1px solid var(--line);
 }
-/* Large Photon portrait at the top of a thread, above the conversation:
-   the Face you are talking to, big enough to see (Nov 19, 2026). It sits
-   fixed under the thread header — it never scrolls away with the messages
-   — and is capped at 44vw, so a 390px phone never overflows. The small
-   28px avatars on each bot message stay: they mark who is speaking, not
-   who you are talking to. The header's old 56px avatar is gone, so there
-   is one clear portrait at the top, not two competing ones. */
-.thread-hero {
-  flex: none;
-  display: flex;
-  justify-content: center;
-  padding: 16px 16px 4px;
-  /* The stage yields when the keyboard opens (html.kb-open, in the
-     keyboard block below): max-height, padding and opacity ride the
-     panel tempo, so the collapse — and the return — is a mood move,
-     never a wait on content. The portrait inside carries its size
-     inline, so the stage's own height is what gives way, clipping
-     the portrait as it folds. */
-  max-height: 200px;
-  overflow: hidden;
-  transition: max-height var(--t-panel) var(--ease), padding var(--t-panel) var(--ease), opacity var(--t-panel) var(--ease), margin-top var(--t-panel) var(--ease);
+/* The Face's portrait, superimposed over the conversation (Dec 8,
+   2026 declutter): no stage, no framed block in the layout — the
+   portrait floats over the top of the message stream, centred, and
+   the messages scroll beneath it. Its lower edge dissolves into
+   the conversation (the mask), so text passing under it melts
+   rather than colliding. It takes no layout space: the messages
+   area keeps the padding that lets the first message rest below
+   it at rest. pointer-events: none — it is a presence, never a
+   control, and never blocks a tap or a scroll. When the keyboard
+   opens it fades out whole (keyboard block below), a mood move at
+   the panel tempo, never a wait on content. */
+.thread-portrait {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 62px);
+  z-index: 5;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 74%, transparent 99%);
+  mask-image: linear-gradient(to bottom, #000 74%, transparent 99%);
+  transition: opacity var(--t-panel) var(--ease), transform var(--t-panel) var(--ease);
 }
-.thread-hero .portrait {
-  width: 160px;
-  height: 160px;
-  max-width: 44vw;
-  max-height: 44vw;
+.thread-portrait .portrait {
+  width: 120px;
+  height: 120px;
+  max-width: 36vw;
+  max-height: 36vw;
   border-radius: var(--r-card);
-  box-shadow: 0 0 0 1.5px var(--teal);
+  box-shadow: 0 0 0 1.5px var(--teal), 0 14px 30px rgba(0, 0, 0, 0.28);
 }
 .thread-head .back-btn {
   background: none;
@@ -697,8 +697,11 @@ textarea { width: 100%; resize: vertical; }
   max-width: 100%;
   cursor: pointer;
 }
-.thread-tag { display: block; font-size: var(--t-caption); font-weight: 700; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thread-voice { display: block; font-size: var(--t-caption); font-weight: 700; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The conversation's own title, when the owner has renamed it:
+   one quiet line under the Face switch. The tagline, voice and
+   note lines that used to stack here live in the overflow menu
+   now (.thread-menu-info). */
+.thread-custom-title { display: block; font-size: var(--t-caption); font-weight: 700; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- Look sets: a skin is the whole feel, not a saved label ----------
    Each set overrides the palette variables for the whole app. The look
@@ -736,8 +739,8 @@ textarea { width: 100%; resize: vertical; }
 }
 /* The dark sets get a red glow on the portrait ring, like a signal
    light; Night Watch glows harder, and its send button glows too. */
-.thread.look-signal-red .thread-hero .portrait { box-shadow: 0 0 0 1.5px var(--teal), 0 0 10px rgba(214, 40, 40, 0.35); }
-.thread.look-night-watch .thread-hero .portrait { box-shadow: 0 0 0 1.5px var(--teal), 0 0 14px rgba(255, 74, 61, 0.5); }
+.thread.look-signal-red .thread-portrait .portrait { box-shadow: 0 0 0 1.5px var(--teal), 0 0 10px rgba(214, 40, 40, 0.35), 0 14px 30px rgba(0, 0, 0, 0.28); }
+.thread.look-night-watch .thread-portrait .portrait { box-shadow: 0 0 0 1.5px var(--teal), 0 0 14px rgba(255, 74, 61, 0.5), 0 14px 30px rgba(0, 0, 0, 0.28); }
 .thread.look-night-watch .composer .send { box-shadow: 0 0 14px rgba(255, 74, 61, 0.4); }
 /* A palette change fades in slowly across the whole app, like a
    Final Fantasy reskin, so picking a look feels like a different
@@ -1095,18 +1098,32 @@ textarea { width: 100%; resize: vertical; }
 }
 .msg.bot {
   align-self: flex-start;
-  display: flex;
-  gap: 9px;
   padding: 2px 2px 2px 0;
   color: var(--ink);
 }
-.msg.bot .portrait {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  flex: none;
-  margin-top: 2px;
+/* One message and its star, superimposed: the row carries the
+   alignment the message used to carry itself, and the star sits
+   over the row's top corner — a ghost mark, quiet until it is
+   starred or reached for, never a labelled button in the flow. */
+.msg-row { position: relative; display: flex; flex-direction: column; }
+.msg-row .msg.user { align-self: flex-end; }
+.msg-row .msg.bot { align-self: flex-start; }
+.star-btn {
+  position: absolute;
+  top: -2px;
+  right: -6px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 6px;
+  color: var(--ink-soft);
+  opacity: 0.3;
+  transition: opacity var(--t-panel) var(--ease), color var(--t-panel) var(--ease);
 }
+.star-btn:hover, .star-btn:focus-visible { opacity: 0.85; }
+.star-btn.starred { opacity: 1; color: var(--butter); }
 /* Streaming reply: the waiting atom while the brain thinks, then
    words as they land. A brass ring in the showroom's register, one
    electron riding it, the core breathing softly — pure CSS, no
@@ -1240,6 +1257,9 @@ body.is-thread .messages {
   flex: 1;
   min-height: 0;
   max-height: none;
+  /* Air for the superimposed portrait: at rest the first message
+     sits below it; scrolling carries messages up beneath it. */
+  padding-top: 148px;
 }
 body.is-thread .composer-dock {
   flex: none;
@@ -1249,40 +1269,32 @@ html.kb-chat body.is-thread .composer-dock .research-row,
 html.kb-chat body.is-thread .composer-dock #research-results { display: none; }
 /* Keyboard open (html.kb-open, set by the client when the visual
    viewport shrinks by a keyboard's worth, or a composer input is
-   focused on a touch device): the thread furniture yields, so the
-   conversation — not the stage — owns what height is left (Neil,
-   Nov 28, 2026: "When the keyboard comes up you lose almost your
-   entire view to clutter"). The portrait stage collapses to nothing
-   and the header drops to essentials — back, the Face's name, the
-   overflow menu — while Export / Note / Pin and the tagline lines
-   step out. The header's step-out is instant (content never waits);
-   the stage rides the panel tempo down and, when the keyboard
-   closes, cross-fades back as mood. The messages area flexes into
-   every pixel the furniture gives up. */
-html.kb-open body.is-thread .thread-hero {
-  max-height: 0;
-  margin-top: 0;
-  padding-top: 0;
-  padding-bottom: 0;
+   focused on a touch device): what little furniture the thread
+   still has yields, so the conversation owns what height is left
+   (Neil, Nov 28, 2026: "When the keyboard comes up you lose almost
+   your entire view to clutter"). The superimposed portrait fades
+   out whole at the panel tempo — a mood move — and its air returns
+   to the messages at once (content never waits). The header, back
+   and the Face switch and the overflow menu, only slims its
+   padding. The messages area flexes into every pixel given up. */
+html.kb-open body.is-thread .thread-portrait {
   opacity: 0;
-  pointer-events: none;
+  transform: translateX(-50%) translateY(-8px);
 }
 /* The letter sheet's vertical margins are air the conversation
-   needs more than the framing does, while the keyboard is up. */
+   needs more than the framing does, while the keyboard is up —
+   and the portrait's air goes back to the conversation too. */
 html.kb-open body.is-thread .messages {
   margin-top: 0;
   margin-bottom: 0;
+  padding-top: var(--space-4);
 }
 html.kb-open body.is-thread .thread-head {
   padding-top: 8px;
   padding-bottom: 6px;
 }
-html.kb-open body.is-thread .thread-head > .btn,
-html.kb-open body.is-thread .thread-tag,
-html.kb-open body.is-thread .thread-voice,
-html.kb-open body.is-thread .thread-note { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .thread-hero { transition: none; }
+  .thread-portrait { transition: none; }
 }
 /* The header's overflow menu: everything that is not the chat lives
    behind one small button, so the thread stays clean — messages and
@@ -1319,6 +1331,37 @@ html.kb-open body.is-thread .thread-note { display: none; }
 }
 .thread-menu-list .btn { justify-content: flex-start; text-align: left; }
 .thread-menu.open .thread-menu-list { opacity: 1; visibility: visible; transform: none; }
+/* The thread's particulars at the top of the menu: the tagline,
+   the chosen voice, the owner's note, and the tags — read-only
+   lines and chips, quieter than the menu's buttons. */
+.thread-menu-info {
+  display: block;
+  font-size: var(--t-caption);
+  font-weight: 700;
+  color: var(--ink-soft);
+  padding: 2px 4px;
+}
+.thread-menu-list .thread-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px; }
+.thread-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--t-caption);
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--teal-soft);
+  border-radius: 999px;
+  padding: 3px 6px 3px 10px;
+}
+.thread-tag-remove {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 2px 4px;
+}
 
 .chat-error {
   background: var(--card);
@@ -1336,7 +1379,7 @@ html.kb-open body.is-thread .thread-note { display: none; }
    gone — the static neon glow paint stays, and the one-shot hero
    fade remains. Nothing on the chrome moves when nothing changes. */
 @media (prefers-reduced-motion: no-preference) {
-  .thread-hero { animation: hero-fade var(--t-panel) var(--ease); }
+  .thread-portrait { animation: hero-fade var(--t-panel) var(--ease); }
 }
 @keyframes hero-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
@@ -2708,7 +2751,7 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
   color: var(--cream);
   text-shadow: 0 1px 4px rgba(0,0,0,.5);
 }
-.thread-tag, .thread-voice, .thread-note { color: var(--ground-dim); }
+.thread-custom-title, .thread-menu-info { color: var(--ground-dim); }
 /* Export / Note / Pin wear the design's stock chips, not enamel. */
 .thread-head .btn.small {
   background-color: var(--stock);
@@ -2736,30 +2779,17 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
   font-size: 13px;
   padding: 7px 11px;
 }
-/* The portrait presides from a stock plaque, framed like the
-   design's nameplate portrait. */
-.thread-hero {
-  margin: var(--space-4) var(--space-4) 0;
-  padding: 10px;
-  justify-content: stretch;
-  background-color: var(--stock);
-  background-image: var(--tex-cream);
-  background-size: 340px;
-  border: 1px solid var(--card-line);
-  border-radius: var(--r-sheet);
-  box-shadow: var(--bevel), var(--lift);
-}
-.thread-hero .portrait {
-  flex: 1;
-  width: 100%;
-  height: 218px;
-  max-width: none;
-  max-height: none;
+/* The portrait presides superimposed over the conversation
+   (Dec 8, 2026 declutter): the stock plaque is gone — the
+   portrait itself carries the nameplate's gold frame and floats
+   over the letter sheet's top edge, the sheet's own top padding
+   keeping the first message clear of it at rest. */
+.thread-portrait .portrait {
   border-radius: 12px;
   border: 1px solid rgba(154,116,34,.55);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 4px 14px rgba(0,20,26,.3);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 10px 24px rgba(0,20,26,.35);
 }
-.thread-hero .portrait img { object-position: center 22%; }
+.thread-portrait .portrait img { object-position: center 22%; }
 /* The conversation is one letter sheet of stock. */
 .thread .messages {
   background-color: var(--stock);
@@ -2771,11 +2801,11 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
   margin: var(--space-4) var(--space-4) 0;
   max-width: none;
 }
-.msg.bot .portrait {
-  width: 34px;
-  height: 34px;
-  box-shadow: 0 0 0 2px var(--butter), 0 2px 5px rgba(0,0,0,.25);
-}
+/* Replies carry no avatar any more (Dec 8, 2026 declutter): the
+   superimposed portrait at the thread's top is the Face's one
+   presence. The star on each message row wears the house butter
+   when it is lit. */
+.star-btn.starred { color: var(--butter); text-shadow: 0 1px 3px rgba(0,0,0,.35); }
 /* The composer is an enamel instrument panel at the column's foot. */
 .composer-dock {
   background-image: linear-gradient(180deg, rgba(255,255,255,.10), rgba(2,43,54,.14) 55%, rgba(0,0,0,.22)), var(--plate-enamel);
@@ -3120,16 +3150,14 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
 /* ---------- Photon looks keep their own skin ----------------------
    The Showroom's thread surfaces step aside inside a look thread,
    exactly as the reskin's and Fix #1's did: the head reads in the
-   skin's ink, the hero is the skin's portrait again, the letter
+   skin's ink, the portrait is the skin's portrait again, the letter
    sheet and the enamel composer return to the skin's own card, and
    the head's chips wear the flat in-look button. */
 .thread.look-signal-red .thread-title h2, .thread.look-ledger-lake .thread-title h2,
 .thread.look-night-watch .thread-title h2 { color: var(--ink); text-shadow: none; }
-.thread.look-signal-red .thread-tag, .thread.look-ledger-lake .thread-tag,
-.thread.look-night-watch .thread-tag, .thread.look-signal-red .thread-voice,
-.thread.look-ledger-lake .thread-voice, .thread.look-night-watch .thread-voice,
-.thread.look-signal-red .thread-note, .thread.look-ledger-lake .thread-note,
-.thread.look-night-watch .thread-note { color: var(--ink-soft); }
+.thread.look-signal-red .thread-custom-title, .thread.look-ledger-lake .thread-custom-title,
+.thread.look-night-watch .thread-custom-title, .thread.look-signal-red .thread-menu-info,
+.thread.look-ledger-lake .thread-menu-info, .thread.look-night-watch .thread-menu-info { color: var(--ink-soft); }
 .thread.look-signal-red .thread-head .btn.small, .thread.look-ledger-lake .thread-head .btn.small,
 .thread.look-night-watch .thread-head .btn.small,
 .thread.look-signal-red .thread-head .back-btn, .thread.look-ledger-lake .thread-head .back-btn,
@@ -3143,22 +3171,8 @@ section > .fine, .stripe-line { color: var(--ground-dim); }
   box-shadow: none;
   text-shadow: none;
 }
-.thread.look-signal-red .thread-hero, .thread.look-ledger-lake .thread-hero,
-.thread.look-night-watch .thread-hero {
-  background: none;
-  border: none;
-  box-shadow: none;
-  margin: 0;
-  padding: 16px 16px 4px;
-  justify-content: center;
-}
-.thread.look-signal-red .thread-hero .portrait, .thread.look-ledger-lake .thread-hero .portrait,
-.thread.look-night-watch .thread-hero .portrait {
-  flex: none;
-  width: 160px;
-  height: 160px;
-  max-width: 44vw;
-  max-height: 44vw;
+.thread.look-signal-red .thread-portrait .portrait, .thread.look-ledger-lake .thread-portrait .portrait,
+.thread.look-night-watch .thread-portrait .portrait {
   border: none;
   border-radius: var(--r-card);
 }
