@@ -154,6 +154,25 @@ function byPinThenActivity<T extends { name: string }>(faces: T[]): T[] {
     return ra - rb;
   });
 }
+// Unread counts per Face, for the badges on the Faces wall: only
+// conversations holding assistant messages the owner has not seen.
+let threadUnreadList: { name: string; count: number }[] = [];
+
+function unreadForName(name: string): number {
+  return threadUnreadList.find((x) => x.name === name)?.count || 0;
+}
+
+async function loadThreadUnread(): Promise<void> {
+  const r = await api.threadUnread();
+  if (r && r.ok && Array.isArray(r.unread)) threadUnreadList = r.unread;
+}
+
+// Opening (or finishing a reply in) a conversation is seeing it:
+// the server moves the marker and answers with what is still unread.
+async function markThreadSeen(name: string): Promise<void> {
+  const r = await api.markThreadRead(name);
+  if (r && r.ok && Array.isArray(r.unread)) threadUnreadList = r.unread;
+}
 let threadNote = "";
 
 async function loadThreadNote(name: string): Promise<void> {
@@ -1217,7 +1236,8 @@ function faceTile(name: string, isAtom: boolean, owned: boolean, direct = owned)
   const action = direct
     ? `data-action="open-face" data-photon="${esc(name)}"`
     : isAtom ? `data-action="atom-info" data-atom="${esc(name)}"` : `data-action="photon-info" data-photon="${esc(name)}"`;
-  return `<button class="face-tile" ${action} aria-label="${direct ? "Talk to" : "Meet"} ${esc(label)}">${portrait}<span class="face-tile-name">${esc(label)}</span><span class="face-tile-line">${esc(f.tagline)}</span>${direct && isPinnedFace(name) ? `<span class="face-tile-pin">Pinned</span>` : owned && !direct ? `<span class="face-tile-pin">Yours</span>` : ""}</button>`;
+  const unread = direct ? unreadForName(name) : 0;
+  return `<button class="face-tile" ${action} aria-label="${direct ? "Talk to" : "Meet"} ${esc(label)}${unread ? `, ${unread} unread ${unread === 1 ? "message" : "messages"}` : ""}">${portrait}${unread ? `<span class="face-tile-unread" aria-hidden="true">${unread > 99 ? "99+" : unread}</span>` : ""}<span class="face-tile-name">${esc(label)}</span><span class="face-tile-line">${esc(f.tagline)}</span>${direct && isPinnedFace(name) ? `<span class="face-tile-pin">Pinned</span>` : owned && !direct ? `<span class="face-tile-pin">Yours</span>` : ""}</button>`;
 }
 function faceWall(ownedOnly: boolean): string {
   if (ownedOnly) {
@@ -1607,6 +1627,7 @@ async function openThread(name: string) {
   } else {
     threadMessages = [];
   }
+  if (r && r.ok && activePhoton === name) await markThreadSeen(name);
   await loadPinnedFaces();
   await loadThreadNote(name);
   await loadThreadTitle(name);
@@ -1733,7 +1754,11 @@ async function sendChat(text: string): Promise<string | null> {
   const syncSavedIds = async () => {
     const name = activePhoton || "";
     const r = await api.thread(name);
-    if (r && r.ok && activePhoton === name && Array.isArray(r.messages)) threadMessages = r.messages;
+    if (r && r.ok && activePhoton === name && Array.isArray(r.messages)) {
+      threadMessages = r.messages;
+      // The reply landed in front of the owner: seen, never a badge.
+      await markThreadSeen(name);
+    }
   };
   if (doneEv) {
     threadMessages = [...threadMessages, { role: "assistant", content: doneEv.reply || gotText }];
@@ -3650,6 +3675,7 @@ async function refreshState(): Promise<boolean> {
     await loadThreadTitlesList();
     await loadThreadTagsList();
     await loadStarredMessagesList();
+    await loadThreadUnread();
     // The side lives on the account: the account wins over the device
     // cache. When the account has no side yet but this device picked
     // one (while signed out, or on a device that never synced), push
@@ -3951,11 +3977,13 @@ document.addEventListener("click", async (e) => {
       // Ending a call leaves the thread; the call screen is chat-only.
       if (callPhotonName) endCall();
       if (tab === "you") loadYou().then(render);
-      // The wall lands at once, then takes its fresh order: a message
-      // sent or received since the last look must not leave the Faces
-      // standing in yesterday's order (content instant, no polling).
+      // The wall lands at once, then takes its fresh order and badges:
+      // a message sent or received since the last look must not leave
+      // the Faces standing in yesterday's order, or a new message
+      // unbadged (content instant, no polling).
       if (tab === "chat")
         loadThreadActivity().then(() => { if (tab === "chat" && !activePhoton) render(); });
+      if (tab === "chat") loadThreadUnread().then(() => { if (tab === "chat" && !activePhoton) render(); });
       render();
       // A new place starts at its top: the last tab's scroll depth
       // must not carry over (a switch used to land mid-page).
@@ -4339,9 +4367,10 @@ document.addEventListener("click", async (e) => {
     dayOpen = false;
     render();
     // The conversation just left may be the most recent one now:
-    // reload the order behind the wall already on screen, and
-    // re-render only if the owner is still standing at it.
+    // reload the order and the unread badges behind the wall already
+    // on screen, and re-render only if the owner is still standing at it.
     loadThreadActivity().then(() => { if (tab === "chat" && !activePhoton) render(); });
+    loadThreadUnread().then(() => { if (!activePhoton) render(); });
   } else if (action === "pin-face") {
     const name = t.dataset.photon || "";
     if (name) {

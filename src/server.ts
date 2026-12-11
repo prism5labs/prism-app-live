@@ -16,6 +16,9 @@ import {
   listThreadActivity,
   addMessage,
   deleteThread,
+  listThreadUnread,
+  markThreadRead,
+  listThreadReads,
   pinFace,
   unpinFace,
   listPinnedFaces,
@@ -1144,6 +1147,19 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     return json({ ok: true, tags: listThreadTags(accountId) });
   }
 
+  // GET /api/threads/unread — how many of each Face's messages this
+  // account has not seen yet, most recently active first: the badges
+  // on the Faces wall, so a proactive briefing or check-in is never
+  // left sitting unseen. Only conversations with something unread
+  // appear, and only under names the chat knows. Mounted BEFORE
+  // /api/threads/:name for the same reason as notes above.
+  if (path === "/api/threads/unread" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const unread = listThreadUnread(accountId).filter((x) => isChatName(x.name));
+    return json({ ok: true, unread, total: unread.reduce((n, x) => n + x.count, 0) });
+  }
+
   // GET /api/starred — every starred message for this account,
   // across all conversations, most recently starred first: the index
   // behind the Chat front's Starred view. Mounted BEFORE
@@ -1234,6 +1250,27 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       photon,
       pinned: isFacePinned(accountId, photon),
       pinnedFaces: listPinnedFaces(accountId),
+    });
+  }
+
+  // POST /api/threads/:name/read — mark one Photon or Atom
+  // conversation read through its newest stored message. Same
+  // account and name checks as the pin route. An empty conversation
+  // is a clean no-op; the answer carries the standing marker and the
+  // account's remaining unread, so the client never has to guess.
+  const threadReadMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/read$/);
+  if (threadReadMatch && method === "POST") {
+    const photon = threadReadMatch[1];
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    const lastReadMessageId = markThreadRead(accountId, photon);
+    return json({
+      ok: true,
+      photon,
+      lastReadMessageId,
+      unread: listThreadUnread(accountId).filter((x) => isChatName(x.name)),
     });
   }
 
@@ -2478,6 +2515,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       threadActivity: listThreadActivity(accountId).filter((x) => isChatName(x.name)),
       threadNotes: listThreadNotes(accountId),
       threadTitles: listThreadTitles(accountId),
+      threadReads: listThreadReads(accountId),
       novaSettings: getNovaSettings(accountId),
     };
     return new Response(JSON.stringify(data, null, 2), {

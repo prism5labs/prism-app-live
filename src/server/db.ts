@@ -20,6 +20,15 @@ const dbPath = join(config.dataDir, "app.db");
 export const db = new Database(dbPath);
 db.exec("PRAGMA journal_mode = WAL;");
 db.exec("PRAGMA foreign_keys = ON;");
+// Read markers (Dec 11, 2026): whether the table already existed is
+// noted before the schema below creates it, so a database upgrading
+// into the feature can be seeded at its newest message per
+// conversation — history the owner has already lived with must not
+// arrive as a wall of unread badges.
+const _hadThreadReads =
+  (db
+    .query(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'thread_reads'`)
+    .get() as { n: number }).n === 1;
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS accounts (
@@ -284,7 +293,31 @@ CREATE TABLE IF NOT EXISTS starred_messages (
   PRIMARY KEY (account_id, photon, message_id)
 );
 CREATE INDEX IF NOT EXISTS idx_starred_messages_account ON starred_messages (account_id, created_at);
+CREATE TABLE IF NOT EXISTS thread_reads (
+  account_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  last_read_message_id INTEGER NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, name)
+);
 `);
+
+// Seed read markers exactly once, on the boot that creates the table:
+// every conversation that already holds messages starts read through
+// its newest one, so only assistant messages that land after this
+// feature ships can count as unread. A brand-new database has no
+// messages and seeds nothing. Caught and logged like the migrations
+// below — it must never stop the server starting.
+if (!_hadThreadReads) {
+  try {
+    db.query(
+      `INSERT OR IGNORE INTO thread_reads (account_id, name, last_read_message_id, updated_at)
+       SELECT account_id, photon, MAX(id), ? FROM messages GROUP BY account_id, photon`,
+    ).run(new Date().toISOString());
+  } catch (err) {
+    console.error("thread_reads seed failed:", err);
+  }
+}
 
 // --- Imported-memory columns added Nov 18, 2026 (memory import fix) ---
 // Older databases have imported_memory without section/group_id. Add
@@ -351,6 +384,8 @@ try {
     db.query(`DELETE FROM starred_messages WHERE photon = ?`).run(oldName);
     db.query(`UPDATE OR IGNORE thread_tags SET name = ? WHERE name = ?`).run(newName, oldName);
     db.query(`DELETE FROM thread_tags WHERE name = ?`).run(oldName);
+    db.query(`UPDATE OR IGNORE thread_reads SET name = ? WHERE name = ?`).run(newName, oldName);
+    db.query(`DELETE FROM thread_reads WHERE name = ?`).run(oldName);
     db.query(`UPDATE owned SET ref = ? WHERE kind = 'atom' AND ref = ?`).run(newName, oldName);
   }
 } catch (err) {
@@ -428,6 +463,8 @@ try {
   db.query(`DELETE FROM pinned_faces WHERE photon = ?`).run("Jude");
   db.query(`UPDATE OR IGNORE starred_messages SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
   db.query(`DELETE FROM starred_messages WHERE photon = ?`).run("Jude");
+  db.query(`UPDATE OR IGNORE thread_reads SET name = ? WHERE name = ?`).run("Vera", "Jude");
+  db.query(`DELETE FROM thread_reads WHERE name = ?`).run("Jude");
   db.query(`UPDATE owned SET ref = ? WHERE kind = 'atom' AND ref = ?`).run("Vera", "Jude");
 } catch (err) {
   console.error("atom rename (Jude -> Vera) migration failed:", err);
@@ -928,7 +965,64 @@ export function deleteThread(accountId: string, photon: string): number {
   db.query(`DELETE FROM thread_titles WHERE account_id = ? AND name = ?`).run(accountId, photon);
   db.query(`DELETE FROM thread_tags WHERE account_id = ? AND name = ?`).run(accountId, photon);
   db.query(`DELETE FROM starred_messages WHERE account_id = ? AND photon = ?`).run(accountId, photon);
+  db.query(`DELETE FROM thread_reads WHERE account_id = ? AND name = ?`).run(accountId, photon);
   return removed.changes;
+}
+
+// --- Unread conversations ---
+// One read marker per account per Photon or Atom conversation: the
+// newest message id the owner has seen. Only the Face's own words
+// (role 'assistant') past that marker count as unread — the owner's
+// messages never do — so a proactive briefing or check-in that lands
+// while the owner is elsewhere shows on the Faces wall instead of
+// sitting unseen. A conversation with no marker counts every
+// assistant message it holds; the one-time seed at table creation
+// (above) keeps pre-feature history from counting.
+export type ThreadUnread = { name: string; count: number };
+
+export function listThreadUnread(accountId: string): ThreadUnread[] {
+  const rows = db
+    .query(
+      `SELECT m.photon AS name, COUNT(*) AS count FROM messages m
+       LEFT JOIN thread_reads r ON r.account_id = m.account_id AND r.name = m.photon
+       WHERE m.account_id = ? AND m.role = 'assistant'
+         AND m.id > COALESCE(r.last_read_message_id, 0)
+       GROUP BY m.photon ORDER BY MAX(m.id) DESC`,
+    )
+    .all(accountId) as ThreadUnread[];
+  return rows.map((r) => ({ name: r.name, count: r.count }));
+}
+
+// Mark one conversation read through its newest stored message.
+// The marker never moves backward, and an empty conversation is a
+// clean no-op reporting zero. Returns the standing marker.
+export function markThreadRead(accountId: string, name: string): number {
+  const newest = db
+    .query(`SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE account_id = ? AND photon = ?`)
+    .get(accountId, name) as { id: number };
+  if (newest.id === 0) return 0;
+  db.query(
+    `INSERT INTO thread_reads (account_id, name, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(account_id, name) DO UPDATE SET
+       last_read_message_id = MAX(thread_reads.last_read_message_id, excluded.last_read_message_id),
+       updated_at = excluded.updated_at`,
+  ).run(accountId, name, newest.id, new Date().toISOString());
+  const row = db
+    .query(`SELECT last_read_message_id FROM thread_reads WHERE account_id = ? AND name = ?`)
+    .get(accountId, name) as { last_read_message_id: number };
+  return row.last_read_message_id;
+}
+
+// Every read marker this account holds, for the account data export.
+export function listThreadReads(
+  accountId: string,
+): { name: string; last_read_message_id: number; updated_at: string }[] {
+  return db
+    .query(
+      `SELECT name, last_read_message_id, updated_at FROM thread_reads
+       WHERE account_id = ? ORDER BY updated_at DESC, name ASC`,
+    )
+    .all(accountId) as { name: string; last_read_message_id: number; updated_at: string }[];
 }
 
 // --- Thread notes ---

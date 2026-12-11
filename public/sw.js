@@ -1,4 +1,7 @@
 // Prism 5 service worker.
+// CACHE v106: bumped Dec 12, 2026 for unread conversation badges
+// on the Faces wall (the Dec 11 nightly, shipped on Neil's word
+// after v105; staged as v105, renumbered one step from live v105).
 // CACHE v105: bumped Dec 12, 2026 for recent-activity ordering —
 // pinned Faces first, then the most recently active, on the Faces
 // wall; nothing new drawn on a tile. (Staged as v106 behind the
@@ -410,7 +413,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v105";
+const CACHE = "prism5-v106";
 // v97 (Nov 28, 2026): server-only change — the website's app
 // downloads are gated behind Google sign-in (/api/download/*). No
 // client change; the bump is the house rule for every build.

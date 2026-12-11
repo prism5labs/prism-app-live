@@ -197,6 +197,16 @@ export const api = {
   // front's Tags card across Faces.
   threadTags: () =>
     req(`/api/threads/tags?accountId=${encodeURIComponent(getAccountId())}`),
+  // Unread conversations: how many of each Face's messages this
+  // account has not seen, and marking one conversation read when it
+  // is opened.
+  threadUnread: () =>
+    req(`/api/threads/unread?accountId=${encodeURIComponent(getAccountId())}`),
+  markThreadRead: (photon: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/read`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
   // Delete a conversation: every stored message with this Face, for
   // this account only. The Face itself and its customization stay.
   threadDelete: (photon: string) =>

@@ -377,6 +377,7 @@ const MIGRATABLE_TABLES = [
   "pinned_faces",
   "thread_notes",
   "thread_titles",
+  "thread_reads",
   "nova_settings",
 ];
 

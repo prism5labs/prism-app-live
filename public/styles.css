@@ -2639,6 +2639,12 @@ html.read-contrast .page-title, html.read-contrast .section-title { color: #FFF6
   background: rgba(1,49,62,.86); color: var(--gold-hi); font-size: .68rem; font-weight: 800;
   letter-spacing: .05em; text-transform: uppercase;
 }
+.face-tile-unread {
+  position: absolute; top: 17px; left: 17px; min-width: 24px; height: 24px; padding: 0 7px;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill);
+  background: var(--teal-deep); color: var(--gold-hi); font-size: .74rem; font-weight: 800;
+  box-shadow: var(--bevel), var(--lift);
+}
 .plain-list { display: grid; gap: 10px; margin: 16px 0; }
 .plain-row, .shelf-tile, .helper-row {
   display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px;
