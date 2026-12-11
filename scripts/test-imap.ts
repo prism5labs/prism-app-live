@@ -454,7 +454,7 @@ try {
           providers: [
             { id: "yahoo", name: "Yahoo Mail", host: "imap.mail.yahoo.com", port: 993 },
             { id: "apple", name: "Apple Mail (iCloud)", host: "imap.mail.me.com", port: 993 },
-            { id: "other", name: "Other IMAP account", host: "", port: 993 },
+            { id: "other", name: "Other mailbox", host: "", port: 993 },
           ],
         }),
         { headers: { "content-type": "application/json" } },
@@ -466,14 +466,24 @@ try {
   window.localStorage.setItem("prism5.accountId", DEVICE);
   window.eval(js);
   await new Promise((r) => setTimeout(r, 1200));
-  const view = window.document.getElementById("view")?.innerHTML || "";
-  check("Connections shows the IMAP row", view.includes("Other mail (Yahoo, Apple Mail, IMAP)"));
-  check("Connections shows the connect form", view.includes("Connect mailbox") && view.includes("App-specific password"));
-  check("Connections no longer says Yahoo and Apple are unsupported", !view.includes("aren't supported yet"));
-  check("the IMAP card shows the mailbox", view.includes("reader@yahoo.com") && view.includes("Yahoo Mail"));
-  check("the IMAP card shows the message", view.includes("Plain subject"));
-  check("the IMAP card offers disconnect", view.includes("Disconnect this mailbox"));
-  check("the IMAP card offers a draft form", view.includes("Save a draft"));
+  // Three tabs (Dec 10, 2026): ?tab=connected still lands in You >
+  // Connections; other mail sits behind More connections, and the
+  // mailbox itself behind Email — nothing stacked on one scroll.
+  const viewNow = () => window.document.getElementById("view")?.innerHTML || "";
+  const tap = async (sel: string) => { window.document.querySelector(sel)?.click(); await new Promise((r) => setTimeout(r, 150)); };
+  check("old ?tab=connected lands on Connections rows", viewNow().includes("More connections") && !!window.document.querySelector('[data-action="connection-open"][data-view="more"]'));
+  await tap('[data-action="connection-open"][data-view="more"]');
+  const more = viewNow();
+  check("More connections shows the other-mail row", more.includes("Other mail (Yahoo, Apple Mail)") && more.includes("Other mailbox") && !more.includes("Other IMAP account"));
+  check("More connections shows the connect form", more.includes("Connect mailbox") && more.includes("App-specific password"));
+  check("Connections no longer says Yahoo and Apple are unsupported", !more.includes("aren't supported yet"));
+  await tap('[data-action="connection-back"]');
+  await tap('[data-action="connection-open"][data-view="email"]');
+  const view = viewNow();
+  check("the mailbox card shows the mailbox", view.includes("reader@yahoo.com") && view.includes("Yahoo Mail"));
+  check("the mailbox card shows the message", view.includes("Plain subject"));
+  check("the mailbox card offers disconnect", view.includes("Disconnect this mailbox"));
+  check("the mailbox card offers a draft form", view.includes("Save a draft"));
 } finally {
   server.kill();
   mock.close();

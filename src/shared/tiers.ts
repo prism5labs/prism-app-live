@@ -9,15 +9,15 @@
 export const TIER_COPY = {
   supernova: {
     title: "Supernova",
-    body: "A Supernova is the full helper — one Brain, one Face, every job duty. Its instructions are written carefully and tested until they work, and how it talks is tuned to what matters to you, by seven plain yes/no questions. When you buy a Supernova, you get all of it, built in.",
+    body: "A Supernova is the full helper — every job duty, in one Face, written carefully and tested until it works. How it talks is set by seven plain yes/no questions. When you buy a Supernova, you get all of it, built in.",
   },
   satellite: {
     title: "Satellite",
-    body: "A Satellite is a smaller build — one Brain, one Face, one job duty — written and tested the same careful way, built from the same system.",
+    body: "A Satellite is one Face, one job duty, written and tested the same careful way.",
   },
   plug: {
     title: "Plug",
-    body: "A Plug is one job, fully automated, written and tested the same way.",
+    body: "A Plug is one job, done on its own, written and tested the same way.",
   },
   spark: {
     title: "Spark",
@@ -28,7 +28,6 @@ export const TIER_COPY = {
 // Upkeep, in plain words (decided Nov 15, 2026).
 export const UPKEEP_COPY = {
   title: "Upkeep",
-  priceLine: "$29 a month",
   body: "Upkeep is the care that keeps your Launch alive: unlimited chat, Launch updates as they come out, priority support, and voice calls in chat. Every purchase already includes 300 chats a month, free forever, and Upkeep is never required to use what you bought.",
   included: [
     "Unlimited chat",

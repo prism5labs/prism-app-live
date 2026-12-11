@@ -68,7 +68,7 @@ export const IMAP_PROVIDERS: ImapProvider[] = [
   },
   {
     id: "other",
-    name: "Other IMAP account",
+    name: "Other mailbox",
     host: "",
     port: 993,
     webmail: null,
@@ -91,7 +91,7 @@ export function isValidImapLabel(label: string): boolean {
 }
 
 export function imapLabelTitle(label: string, email: string | null): string {
-  return email || "IMAP account";
+  return email || "Mailbox";
 }
 
 function nextLabel(accountId: string): ImapLabel {
@@ -182,7 +182,7 @@ const defaultDial: ImapDial = async (host, port, tls, handlers) => {
     return s;
   });
   const timeout = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new ImapError("unreachable", "That mail server didn't answer.")), 10_000),
+    setTimeout(() => reject(new ImapError("unreachable", "That mailbox didn't answer.")), 10_000),
   );
   const s = await Promise.race([p, timeout]).catch((e) => {
     // A late connect must not linger: close it when it lands.
@@ -260,7 +260,7 @@ class ImapConnection {
     // The greeting is one line: * OK, * PREAUTH, or a refusal.
     const line = await this.readLine();
     if (line.startsWith("* BYE") || line.startsWith("* BAD")) {
-      throw new ImapError("unreachable", "That mail server refused the connection.");
+      throw new ImapError("unreachable", "That mailbox refused the connection.");
     }
     if (line.startsWith("* PREAUTH")) {
       // Already authenticated: no LOGIN needed.
@@ -268,7 +268,7 @@ class ImapConnection {
       return;
     }
     if (!line.startsWith("* OK")) {
-      throw new ImapError("unreachable", "That mail server didn't answer properly.");
+      throw new ImapError("unreachable", "That mailbox didn't answer properly.");
     }
   }
 
@@ -288,7 +288,7 @@ class ImapConnection {
     });
     if (this.failure) throw this.failure;
     if (this.closed && this.buf.length === 0) {
-      throw new ImapError("unreachable", "That mail server closed the connection.");
+      throw new ImapError("unreachable", "That mailbox closed the connection.");
     }
   }
 
@@ -296,7 +296,7 @@ class ImapConnection {
     let timer: any = null;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () => reject(new ImapError("timeout", "That mail server took too long to answer.")),
+        () => reject(new ImapError("timeout", "That mailbox took too long to answer.")),
         COMMAND_TIMEOUT_MS,
       );
     });
@@ -659,7 +659,7 @@ export async function connectImap(
   if (provider.id === "other") {
     host = (customHost || "").trim().toLowerCase();
     if (!isSafeImapHost(host)) {
-      return { ok: false, error: "bad_host", message: "That mail server address doesn't look right." };
+      return { ok: false, error: "bad_host", message: "Your mail provider's address doesn't look right." };
     }
     port = 993;
     void customPort;
@@ -682,7 +682,7 @@ export async function connectImap(
     conn.close();
     if (e instanceof ImapError) return { ok: false, error: e.code, message: e.message };
     console.error("IMAP connect failed:", e);
-    return { ok: false, error: "unreachable", message: "That mail server didn't answer. Check the connection and try again." };
+    return { ok: false, error: "unreachable", message: "That mailbox didn't answer. Check the connection and try again." };
   }
   await conn.logout();
   const label = nextLabel(accountId);

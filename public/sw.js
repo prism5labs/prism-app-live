@@ -1,4 +1,7 @@
 // Prism 5 service worker.
+// CACHE v104: bumped Dec 10, 2026 for the three-tab redesign —
+// Faces, Store, You; the vending seat and the opening movies are
+// gone (films preserved for ads); prices only after a pricing tap.
 // CACHE v103: bumped Dec 8, 2026 for the chat declutter — the
 // thread head is back, the Face switch and one menu; the portrait
 // is superimposed over the conversation instead of a framed stage;
@@ -402,7 +405,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v103";
+const CACHE = "prism5-v104";
 // v97 (Nov 28, 2026): server-only change — the website's app
 // downloads are gated behind Google sign-in (/api/download/*). No
 // client change; the bump is the house rule for every build.
@@ -414,14 +417,13 @@ const CACHE = "prism5-v103";
 // refreshed in the background by the fetch handler below, and the
 // name is only ever changed if the asset strategy itself changes.
 const ASSETS = "prism5-assets-v1";
-// The shell is the app itself plus the opening's backdrop still
-// (the splash is untouchable). The opening film itself is NOT
-// precached (v74): it streams from /opening-film.mp4 on every
-// open and the fetch handler never stores it. The twelve chat
+// The shell is the app itself. No opening movie or backdrop
+// (Neil, Dec 10, 2026 — saved for ads): nothing film-shaped is
+// referenced, loaded, or precached on open. The twelve chat
 // backgrounds are NOT precached any more (v52): they were ~11 MB
 // of the ~12 MB install, and the fetch handler now caches each
 // one in the asset cache the first time the rotation reaches it.
-const SHELL = ["/", "/index.html", "/styles.css", "/main.js", "/update-gate.js", "/manifest.json", "/opening-backdrop.jpg"];
+const SHELL = ["/", "/index.html", "/styles.css", "/main.js", "/update-gate.js", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -526,9 +528,8 @@ self.addEventListener("fetch", (event) => {
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)
         .then((res) => {
-          // The opening film is never stored (v74): it streams
-          // from the network on every open, so no install carries
-          // its ~1.2 MB in a cache.
+          // Legacy guard: an old cached client asking for the
+          // retired film never gets it stored in a cache.
           if (res.ok && url.pathname !== "/opening-film.mp4") {
             const copy = res.clone();
             caches.open(CACHE).then((c) => c.put(event.request, copy)).catch(() => {});

@@ -334,7 +334,7 @@ export function calendarStatus(accountId: string): {
       googleConfigured: googleExtraConfigured(),
       message: googleExtraConfigured()
         ? "Calendar isn't connected yet. Sign in with Google to connect it."
-        : "Calendar sign-in isn't set up on this server yet. It needs a Google OAuth client (client ID, secret, and redirect).",
+        : "Calendar sign-in isn't available yet. Please ask us and we will set it right.",
     };
   }
   const granted = row.scope_set.split(" ").filter(Boolean);
@@ -363,7 +363,7 @@ export function driveStatus(accountId: string): {
       googleConfigured: googleExtraConfigured(),
       message: googleExtraConfigured()
         ? "Drive isn't connected yet. Sign in with Google to connect it."
-        : "Drive sign-in isn't set up on this server yet. It needs a Google OAuth client (client ID, secret, and redirect).",
+        : "Drive sign-in isn't available yet. Please ask us and we will set it right.",
     };
   }
   const granted = row.scope_set.split(" ").filter(Boolean);
@@ -485,7 +485,7 @@ export async function bookCalendarEvent(
     return {
       ok: false,
       error: "bad_time",
-      message: "Those start and end times don't parse as dates. Use a full date and time, like 2026-11-20T14:00:00-06:00.",
+      message: "Those start and end times don't read as dates. Pick them again.",
     };
   }
   if (endMs <= startMs) {
@@ -524,7 +524,7 @@ export async function cancelCalendarEvent(
   const row = getGoogleToken(accountId);
   if (!row) return notConnectedResult();
   const id = String(eventId || "").trim();
-  if (!id) return { ok: false, error: "missing_fields", message: "An event id is needed to cancel." };
+  if (!id) return { ok: false, error: "missing_fields", message: "Pick the event to cancel first." };
   const r = await googleFetch(
     accountId,
     `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`,
@@ -644,7 +644,7 @@ export async function readDriveFile(
   const row = getGoogleToken(accountId);
   if (!row) return notConnectedResult();
   const id = String(fileId || "").trim();
-  if (!id) return { ok: false, error: "missing_fields", message: "A file id is needed to read a file." };
+  if (!id) return { ok: false, error: "missing_fields", message: "Pick a file first." };
   const metaRes = await googleFetch(
     accountId,
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,modifiedTime,size`,

@@ -841,7 +841,7 @@ export async function handleProactiveApi(req: Request, path: string): Promise<Re
         gmail: true,
         texts: true,
         calendar: true,
-        note: "Texts and calendar checks are built. Texts only contain anything when Twilio is configured on the server, and calendar only when the owner has connected Google Calendar; otherwise those channels are available but quiet.",
+        note: "Texts are checked when texts and calls are available, and the calendar when Google Calendar is connected; otherwise those stay quiet.",
       },
     });
   }
@@ -899,8 +899,8 @@ export async function handleProactiveApi(req: Request, path: string): Promise<Re
     const endpoint = typeof sub?.endpoint === "string" ? sub.endpoint.trim() : "";
     const p256dh = typeof sub?.keys?.p256dh === "string" ? sub.keys.p256dh.trim() : "";
     const auth = typeof sub?.keys?.auth === "string" ? sub.keys.auth.trim() : "";
-    if (!endpoint.startsWith("https://")) return bad("subscription endpoint required", 400);
-    if (!p256dh || !auth) return bad("subscription keys required", 400);
+    if (!endpoint.startsWith("https://")) return bad("that device could not be set up for phone taps", 400);
+    if (!p256dh || !auth) return bad("that device could not be set up for phone taps", 400);
     storePushSubscription(accountId, { endpoint, keys: { p256dh, auth } });
     return json({ ok: true, subscribed: true, pushConfigured: pushConfigured() });
   }
@@ -935,7 +935,7 @@ export async function handleProactiveApi(req: Request, path: string): Promise<Re
       publicKey: pushConfigured() ? vapidConfig().publicKey : null,
       note: pushConfigured()
         ? undefined
-        : "Push is not configured on this server yet. It needs VAPID keys (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT). Checks and reminders still run without them.",
+        : "Phone taps aren't available yet — checks and reminders still run without them.",
     });
   }
 

@@ -25,58 +25,10 @@
 </head>
 <body>
   <div id="app-bg" class="app-bg" aria-hidden="true"><div class="app-bg-art is-on" id="app-bg-a"></div><div class="app-bg-art" id="app-bg-b"></div><div class="app-bg-scrim"></div></div>
-  <div id="opening-splash" class="opening-splash" aria-hidden="true">
-    <!-- The opening film (CINEMA v2, Nov 26, 2026): the journey
-         through the Labs in main.js streams in over this backdrop —
-         a frame of the film's own great hall as a still, so the
-         splash is dressed from the first paint, before the film's
-         first frame lands. The earlier films and their posters are
-         retired; see the Opening film section in main.ts. -->
-    <img id="opening-splash-poster" class="opening-splash-poster" src="/opening-backdrop.jpg" alt="" aria-hidden="true">
-    <div class="opening-splash-caption" id="opening-splash-caption">
-      <span class="opening-splash-eyebrow">Prism 5</span>
-      <span class="opening-splash-greeting" id="opening-splash-greeting">Welcome</span>
-    </div>
-    <div class="opening-splash-controls">
-      <!-- One-time skip: a tap anywhere dismisses this showing only.
-           Persistent off: the button below turns the opening off for
-           every later open (localStorage, prism5.opening.v1 — see
-           client/main.ts). Plain text vs. outlined button on purpose,
-           so the two are never mistaken for each other. -->
-      <span class="opening-splash-skip-hint">Tap anywhere to skip</span>
-      <button type="button" class="opening-splash-off" data-action="opening-off">Don&rsquo;t play the opening again</button>
-    </div>
-  </div>
-  <script>
-    // The opening is off on this device (turned off in Upkeep or from
-    // the opening itself): take the splash down before main.js even
-    // loads, so the owner never flashes the opening on the way in.
-    // main.js re-checks the same key (prism5.opening.v1) on boot, so
-    // this is only the fast path — the setting itself lives there.
-    try {
-      var __prismOpening = JSON.parse(localStorage.getItem("prism5.opening.v1") || "null");
-      if (__prismOpening && __prismOpening.play === false) {
-        var __prismSplash = document.getElementById("opening-splash");
-        if (__prismSplash) __prismSplash.remove();
-      }
-    } catch (e) {}
-  </script>
-  <script>
-    // If main.js never runs (a bad bundle, a stuck worker), the splash
-    // would sit over the app forever — it is only ever removed by JS.
-    // This backstop takes it down after 15s unless main.js has run.
-    window.__prismSplashFallback = window.setTimeout(function () {
-      if (!window.__prismMainLoaded) {
-        var s = document.getElementById("opening-splash");
-        if (s) s.remove();
-      }
-    }, 15000);
-  </script>
   <div class="app-top">
     <header class="app-header">
       <img class="app-header-mark" src="/icons/icon-192.png" alt="" width="34" height="34">
       <span class="app-header-name" id="app-header-name">Prism 5</span>
-      <span class="google-state" id="google-state" role="status">Checking Google…</span>
       <span class="app-header-tag">Prism 5 Labs · Green Bay, WI</span>
     </header>
     <div class="chrome-thin" aria-hidden="true"></div>

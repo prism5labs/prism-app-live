@@ -8,6 +8,7 @@
 // Run: DATA_DIR=/tmp/prism-auth-test GOOGLE_CLIENT_ID=x
 //   GOOGLE_CLIENT_SECRET=y OWNER_EMAILS=prism5labscontact@gmail.com,aode1282@gmail.com
 //   GOOGLE_REDIRECT_URI=http://localhost:3111/api/oauth/google/callback
+//   OWNER_EMAILS=prism5labscontact@gmail.com,aode1282@gmail.com
 //   bun scripts/test-auth.ts
 // The server boots on :3111 with the same DATA_DIR; the function tests
 // below share that database with it.
@@ -411,7 +412,7 @@ console.log("Client render");
   async function bootDom(tab: string) {
     const dom = new JSDOM(html, { url: `${BASE}/?tab=${tab}`, runScripts: "outside-only", pretendToBeVisual: true });
     const { window } = dom as any;
-    // jsdom has no matchMedia; the splash checks it on boot.
+    // jsdom has no matchMedia; boot checks it.
     (window as any).matchMedia = () => ({
       matches: false,
       addEventListener: () => {},
@@ -428,24 +429,36 @@ console.log("Client render");
     await new Promise((r) => setTimeout(r, 800));
     return window;
   }
+  // Three tabs (Dec 10, 2026): You is rows, the account is one tap in,
+  // and no price, discount figure, code, or checkout link is rendered
+  // until a pricing tap builds the sheet (explanation first).
+  const tapIn = async (w: any, sel: string) => { w.document.querySelector(sel)?.click(); await new Promise((r) => setTimeout(r, 250)); };
   const upWin = await bootDom("you");
+  const youFront = upWin.document.getElementById("view")?.innerHTML || "";
+  check("You front is rows with no pricing", upWin.document.querySelectorAll("#view .plain-row").length === 8 && !/\$\d|15%|WELCOME15|buy\.stripe\.com/.test(youFront));
+  await tapIn(upWin, '[data-action="you-open"][data-view="account"]');
   const upHtml = upWin.document.getElementById("view")?.innerHTML || "";
-  check("You shows the signed-in account", upHtml.includes("Signed in as") && upHtml.includes("test@example.com"));
-  check("You shows the welcome offer with the code", upHtml.includes("WELCOME15") && upHtml.includes("15% off"));
+  check("You > Account shows the signed-in account", upHtml.includes("Signed in as") && upHtml.includes("test@example.com"));
+  check("Account leaks no welcome code or figure pre-gate", !upHtml.includes("WELCOME15") && !upHtml.includes("15%") && !/\$\d/.test(upHtml));
   check("You shows Prism's backstory", upHtml.includes("How Prism began") && upHtml.includes("Test Person"));
   check("You offers sign-out, not sign-in", upHtml.includes("Sign out") && !upHtml.includes("Sign in with Google"));
   const stWin = await bootDom("store");
   const stHtml = stWin.document.getElementById("view")?.innerHTML || "";
-  check("Store shows the welcome offer banner", stHtml.includes("WELCOME15") && stHtml.includes("15% off"));
-  const buyLink = stWin.document.querySelector('#view a[href*="buy.stripe.com"]')?.getAttribute("href") || "";
+  check("Store ready line carries no code, figure, or checkout", stHtml.includes("Your welcome offer is ready") && !/WELCOME15|15%|buy\.stripe\.com/.test(stHtml) && !/\$\d/.test(stHtml));
+  await tapIn(stWin, '[data-action="photon-info"][data-photon="Prism"]');
+  const faceHtml = stWin.document.getElementById("card-modal")?.innerHTML || "";
+  check("Face page renders no pricing pre-gate", faceHtml.includes("Understand our pricing") && !/WELCOME15|15%|buy\.stripe\.com|poster-supernova|poster-satellite/.test(faceHtml) && !/\$\d/.test(faceHtml));
+  await tapIn(stWin, '#card-modal [data-action="pricing-open"]');
+  const sheetText = stWin.document.getElementById("card-modal")?.textContent || "";
+  check("pricing sheet explains before the first figure", sheetText.indexOf("How paying works") > -1 && sheetText.indexOf("How paying works") < sheetText.indexOf("$"));
+  check("pricing sheet shows the welcome offer with the code", sheetText.includes("WELCOME15") && sheetText.includes("15% off"));
+  const buyLink = stWin.document.querySelector('#card-modal a[href*="buy.stripe.com"]')?.getAttribute("href") || "";
   check(
-    "Store buy links prefill the welcome code",
-    buyLink.includes("prefilled_promo_code=WELCOME15") && buyLink.includes("client_reference_id="),
-    buyLink.slice(0, 120),
+    "pricing checkout prefills the welcome code and exact named hint",
+    buyLink.includes("prefilled_promo_code=WELCOME15") && decodeURIComponent(buyLink).includes("client_reference_id=acc_deviceA0123456789ab:Supernova-Prism"),
+    buyLink.slice(0, 160),
   );
-  const pillSignedIn = upWin.document.getElementById("google-state")?.textContent || "";
-  check("header pill says Google connected when signed in", pillSignedIn === "Google connected", pillSignedIn);
-  check("header pill starts as checking before boot", html.includes("Checking Google…"));
+  check("duplicate Google header pill is gone", !upWin.document.getElementById("google-state") && !html.includes("google-state"));
 
   // --- Client render (jsdom): orphaned device recovers on boot ---
   // The device holds the orphaned id; the server says it was linked
@@ -477,6 +490,7 @@ console.log("Client render");
     return window;
   }
   const orWin = await bootOrphanDom();
+  await tapIn(orWin, '[data-action="you-open"][data-view="account"]');
   const orHtml = orWin.document.getElementById("view")?.innerHTML || "";
   check(
     "orphaned device adopts its linked account on boot",
@@ -487,8 +501,7 @@ console.log("Client render");
     "orphaned device shows signed in after recovery",
     orHtml.includes("Signed in as") && orHtml.includes("test@example.com"),
   );
-  const orPill = orWin.document.getElementById("google-state")?.textContent || "";
-  check("header pill says Google connected after recovery", orPill === "Google connected", orPill);
+  check("no Google header pill after recovery either", !orWin.document.getElementById("google-state"));
 
   // --- Client render (jsdom): server unreachable on boot ---
   // State never loads: the account card must say the server didn't
@@ -519,6 +532,7 @@ console.log("Client render");
     return window;
   }
   const unWin = await bootUnreachableDom();
+  await tapIn(unWin, '[data-action="you-open"][data-view="account"]');
   const unHtml = unWin.document.getElementById("view")?.innerHTML || "";
   check(
     "unreachable boot says the server didn't answer, not 'not signed in'",
@@ -528,8 +542,7 @@ console.log("Client render");
     "unreachable boot offers a retry",
     unHtml.includes("Check again") && !!unWin.document.querySelector('[data-action="retry-state"]'),
   );
-  const unPill = unWin.document.getElementById("google-state")?.textContent || "";
-  check("header pill says Google unreachable when the server doesn't answer", unPill === "Google unreachable", unPill);
+  check("no Google header pill when unreachable", !unWin.document.getElementById("google-state"));
 
   // --- Client render (jsdom): first-open chooser ---
   // The chooser replaced the first-run landing (Nov 19, 2026): two
@@ -563,11 +576,7 @@ console.log("Client render");
     if (pickedSide) (window as any).localStorage.setItem("prism.side.v1", pickedSide);
     (window as any).eval(js);
     await new Promise((r) => setTimeout(r, 800));
-    // The film dismisses itself in jsdom (the video cannot play, so
-    // the fallback dismisses); tap the splash too if it is still there.
-    const splash = window.document.getElementById("opening-splash");
-    if (splash && splash.isConnected) (splash as any).click();
-    await new Promise((r) => setTimeout(r, 1100));
+    // No opening movie (Dec 10, 2026): nothing to dismiss.
     return window;
   }
   const chooserWin = await bootChooserDom("");
@@ -585,7 +594,7 @@ console.log("Client render");
     "chooser keeps the lede and the sign-in promise, without giving the code away",
     !(chooser?.textContent || "").includes("WELCOME15") &&
       (chooser?.textContent || "").includes("One assistant that does it all, and becomes a second you.") &&
-      (chooser?.textContent || "").includes("follow you to any device"),
+      !/\$\d|15%|poster-supernova|poster-satellite/.test(chooser?.innerHTML || ""),
   );
   check(
     "chooser sign-in button reuses the Google flow",
@@ -623,9 +632,7 @@ console.log("Client render");
   // Signed-in account with no side stored: the chooser still shows —
   // it is the front door for everyone, not a sign-in gate.
   const signedWin = await bootDom("chat");
-  const signedSplash = signedWin.document.getElementById("opening-splash");
-  if (signedSplash && signedSplash.isConnected) (signedSplash as any).click();
-  await new Promise((r) => setTimeout(r, 1100));
+  check("no opening splash or video on boot", !signedWin.document.getElementById("opening-splash") && !signedWin.document.querySelector("video"));
   check("signed-in account with no side stored sees the chooser", !!signedWin.document.getElementById("side-chooser"));
 }
 

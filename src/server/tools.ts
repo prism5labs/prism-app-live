@@ -229,7 +229,7 @@ function fail(error: string, message: string): string {
 function notConnected(what: string): string {
   return fail(
     "not_connected",
-    `${what} is not connected for this account. Tell the owner plainly and point them to the Inboxes / Connected tab in the app to connect it. Do not invent any ${what} content.`,
+    `${what} is not connected for this account. Tell the owner plainly and point them to Connections in You to connect it. Do not invent any ${what} content.`,
   );
 }
 

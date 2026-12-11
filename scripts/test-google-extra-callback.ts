@@ -91,7 +91,7 @@ try {
   const cbExtraLoc = cbExtra.headers.get("location") || "";
   check(
     "calendar-drive state reaches the extra handler (google=error, not gmail=error)",
-    cbExtra.status === 302 && cbExtraLoc.includes("tab=inboxes&google=error"),
+    cbExtra.status === 302 && cbExtraLoc.includes("tab=you&google=error"),
     `${cbExtra.status} ${cbExtraLoc}`,
   );
 
@@ -102,7 +102,7 @@ try {
   const cbGmailLoc = cbGmail.headers.get("location") || "";
   check(
     "Gmail label state still reaches the Gmail handler",
-    cbGmail.status === 302 && cbGmailLoc.includes("tab=connected&gmail=error"),
+    cbGmail.status === 302 && cbGmailLoc.includes("tab=you&gmail=error"),
     `${cbGmail.status} ${cbGmailLoc}`,
   );
 

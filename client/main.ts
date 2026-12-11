@@ -1,29 +1,27 @@
-// Prism 5 — standalone client. Five places, each a different kind of
-// thing (redesign, Nov 19, 2026; My Purchases added Dec 8, 2026):
-// Connected (every connection, with its state, plus the inboxes
-// themselves), Store (the only place to buy or redeem), Chat (talk
-// to your Faces, start the day — the middle tab, and where the app
-// opens), My Purchases (what you own, plainly listed — nothing for
-// sale there), You (your account and how the app behaves — nothing
-// for sale here).
+// Prism 5 — standalone client. Three places (Dec 10, 2026): Faces
+// (your people first, and where the app opens), Store (a portrait
+// gallery and a quiet shelf; prices only after a pricing tap), and
+// You (account, connections, memory, and how the app behaves).
 // No provider or model names appear anywhere in the visible copy.
 
 import { api, getAccountId, setAccountId, clearAccountId } from "./api";
-import { portraitHtml, atomPortraitHtml, logoHtml } from "./ui";
+import { portraitHtml, atomPortraitHtml } from "./ui";
 import { soundsEnabled, setSoundsEnabled, playClick, playToggle, playSwoosh } from "./sounds";
 import { SUPERNOVA, SATELLITE, UPKEEP, NOVA, PERSONAL_UPKEEP, PRODUCTS, CATEGORIES } from "../src/shared/catalog";
-import { TIER_COPY, UPKEEP_COPY, FREE_CHATS_COPY } from "../src/shared/tiers";
+import { UPKEEP_COPY } from "../src/shared/tiers";
 import { PERSONAL_FEATURES, BUSINESS_FEATURES } from "../src/shared/features";
 import { PHOTONS } from "../src/shared/photons";
 import { ATOMS } from "../src/shared/atoms";
 import { VOICES, TUNING_QUESTIONS, LOOK_SETS, voiceById, lookSetById, tuningStyle } from "../src/shared/voices";
 
-// Set the moment this bundle runs, so the inline splash backstop in
-// index.html knows main.js loaded. Without it, a bundle that never
-// runs leaves the splash over the app forever.
+// Set the moment this bundle runs.
 (window as any).__prismMainLoaded = true;
 
-type Tab = "connected" | "store" | "chat" | "purchases" | "you";
+type Tab = "chat" | "store" | "you";
+// Small places inside the three tabs (Dec 10, 2026). Empty means the
+// tab's own front; a name means the one quiet screen the owner tapped.
+let youView = "";
+let connectionView = "";
 
 // Per-Photon customization, saved on the server (state.customizations).
 // Null row means the owner has not started customizing that Photon yet.
@@ -108,9 +106,6 @@ function setSide(s: Side): void {
   } catch {
     // Private mode: the choice lasts for this session only.
   }
-  // The Store follows the side: its Personal/Business prices open on
-  // the side the owner picked.
-  storeVariant = s;
   // And the account follows too: the side lives on the account profile
   // (POST /api/profile), so the website reads it from GET /api/state
   // and a signed-in owner lands on their chosen door everywhere. The
@@ -118,10 +113,8 @@ function setSide(s: Side): void {
   // standing, and the next state load pushes it again.
   api.profileSave({ side: s }).catch(() => {});
 }
-let storeVariant: "personal" | "business" = sideOrDefault();
-// Which Store sections are open. Remembered across re-renders, so the
-// Personal/Business toggle doesn't collapse what the user opened.
-let storeOpen: Record<string, boolean> = { supernovas: true, novas: true, sparks: false, plugs: false };
+let storeShelfOpen = false;
+let stripeStatusData: any = null;
 let threadMessages: any[] = [];
 let threadLoading = false;
 let pinnedFaces: string[] = [];
@@ -307,8 +300,6 @@ let memoryParsed: { source: string; title: string; content: string; summary: str
 let memoryParseError = "";
 
 // Stripe webhook status (Step 10): loaded when the Store tab opens.
-let stripeStatusData: any = null;
-let stripeLoading = false;
 
 // Structured memory facts (Stage 3): what Prism remembers, loaded
 // with the You tab alongside reminders and push state.
@@ -375,49 +366,12 @@ function setReadContrast(on: boolean): void {
 loadReadability();
 applyReadability();
 
-// ---------- Opening animation: play it or skip it ----------
-// The opening (her light gathering and splitting into the Faces —
-// see the splash section) plays on every open — unless the owner
-// turns it off. Same pattern as Reading above: saved on this device
-// only, in localStorage, under one key, read at module load before
-// the first render so the choice holds from the very first paint.
-// Default is ON: a missing or unreadable value plays the opening,
-// exactly as before. Turning it off skips the opening entirely on
-// every later open until it is turned back on, in Upkeep or from
-// the control on the opening itself.
-const OPENING_KEY = "prism5.opening.v1";
-let playOpening = true;
-function loadOpeningPref(): void {
-  try {
-    const raw = localStorage.getItem(OPENING_KEY);
-    if (!raw) return;
-    const p = JSON.parse(raw);
-    if (typeof p.play === "boolean") playOpening = p.play;
-  } catch {
-    // A bad or unreadable value keeps the default: play it.
-  }
-}
-function saveOpeningPref(): void {
-  try {
-    localStorage.setItem(OPENING_KEY, JSON.stringify({ play: playOpening }));
-  } catch {
-    // Storage unavailable: the setting still holds for this open.
-  }
-}
-function setPlayOpening(on: boolean): void {
-  playOpening = on;
-  saveOpeningPref();
-  render();
-}
-loadOpeningPref();
 
 const SEND_SVG = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V6M6 11l6-6 6 6" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 const NAV_ICONS: Record<Tab, string> = {
   chat: `<svg viewBox="0 0 24 24" fill="none"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
-  connected: `<svg viewBox="0 0 24 24" fill="none"><path d="M3 13h5l2 3h4l2-3h5M4 6h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
   store: `<svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16l-1.5 12a1 1 0 0 1-1 .9h-11a1 1 0 0 1-1-.9L4 7Z M8 10V6a4 4 0 0 1 8 0v4" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
-  purchases: `<svg viewBox="0 0 24 24" fill="none"><path d="M20.59 13.41 11 3H4v7l9.59 9.59a2 2 0 0 0 2.82 0l4.18-4.18a2 2 0 0 0 0-2.82Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="7.5" cy="7.5" r="1.4" fill="currentColor"/></svg>`,
   you: `<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="2"/><path d="M4 21a8 8 0 0 1 16 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`,
 };
 
@@ -509,114 +463,160 @@ function cardStats(rows: [string, string][]): string {
     .join("")}</dl>`;
 }
 
+// Prices never lead, and they are not merely hidden: no price,
+// discount figure, checkout total, or checkout link is built into a
+// page or an item sheet at all. pricingSheetHtml below runs only from
+// the pricing-open tap, explanation first, then that one item.
+function featureLabel(label: string): string {
+  return label
+    .replace("Switchboard email to contacts", "Switchboard — email to contacts")
+    .replace("Proactive checks and reminders", "Checks and reminders");
+}
+function productDescription(p: (typeof PRODUCTS)[number]): string {
+  // Client display wording only; the generated catalog is not hand-edited.
+  const d = p.description
+    .replace(/^one prompt that /, "One button that ")
+    .replace(/^a single-purpose module that /, "Runs on its own: it ");
+  return d.charAt(0).toUpperCase() + d.slice(1);
+}
+function pricingButton(kind: string, id: string, line = ""): string {
+  return `${line ? `<p class="fine">${esc(line)}</p>` : ""}<button type="button" class="btn primary" data-action="pricing-open" data-kind="${esc(kind)}" data-id="${esc(id)}">Understand our pricing</button>`;
+}
+function ownsPhoton(name: string): boolean {
+  return state?.freeCode === true || (state?.ownedSupernovas || []).includes(name);
+}
+function ownsAtom(name: string): boolean {
+  return state?.freeCode === true || (state?.ownedNovas || []).includes(name) || (state?.ownedProducts || []).includes("nova");
+}
+function ownsProduct(slug: string): boolean {
+  return state?.freeCode === true || (state?.ownedProducts || []).includes(slug);
+}
+type TierId = "supernova" | "satellite" | "upkeep" | "nova" | "personal-upkeep";
+function ownsTier(tier: TierId): boolean {
+  if (tier === "upkeep") return state?.upkeep === true || state?.freeCode === true;
+  return ownsProduct(tier);
+}
+
 function photonCardHtml(p: (typeof PHOTONS)[number]): string {
-  const owned = state?.freeCode === true || (state?.ownedSupernovas || []).includes(p.name);
+  const owned = ownsPhoton(p.name);
   const face = superLabel(p);
-  const body = `
-    <div class="card-hero">${portraitHtml(portraitNameOf(p), 140)}</div>
+  return cardShell(face, `
+    <div class="card-hero">${portraitHtml(portraitNameOf(p), 160)}</div>
     <h2 class="card-title">${esc(face)}</h2>
     <p class="card-kind">Supernova · ${esc(p.pronoun)}</p>
     <p class="card-tagline">${esc(p.tagline)}</p>
     <p><b>What ${esc(face)} does out of the box:</b> ${esc(p.focus)}</p>
     <p class="card-intro">“${esc(p.intro.replaceAll("{name}", face))}”</p>
-    ${cardStats([
-      ["Price", "$499.00 ($514.00 at checkout)"],
-      ["Or monthly", "$49/mo · $39/mo on a 2-year plan · $539/yr"],
-      ["Tuning", "Seven yes/no questions set how it talks, so it focuses on what matters to you"],
-      ["Chats", "300 chats a month, free forever — no subscription needed"],
-    ])}
+    ${cardStats([["Tuning", "Seven yes/no questions set how it talks, so it focuses on what matters to you"], ["Chats", "300 chats a month, free forever"]])}
     <p class="fine">A Supernova is unlimited in usefulness: each Supernova has a focus out of the box but does far more, and becomes you through use.</p>
-    <div class="card-actions">
-      ${owned ? `<span class="owned-badge">Owned — yours already</span><button class="btn primary" data-action="card-chat" data-photon="${esc(p.name)}">Start chatting</button>` : buyButton(buyUrl(SUPERNOVA.url, "Supernova-" + p.name), "$514.00", false)}
-    </div>`;
-  return cardShell(face, body);
+    <div class="card-actions">${owned ? `<span class="owned-badge">Yours</span><button class="btn primary" data-action="card-chat" data-photon="${esc(p.name)}">Start chatting</button>` : pricingButton("photon", p.name, `Make ${face} yours when you're ready.`)}</div>`);
 }
 
 function productCardHtml(p: (typeof PRODUCTS)[number]): string {
-  const v = storeVariant === "personal" ? p.personal : p.business;
-  const other = storeVariant === "personal" ? p.business : p.personal;
-  const owned = state?.freeCode === true || (state?.ownedProducts || []).includes(p.slug);
-  const isSpark = p.kind === "Spark";
-  const body = `
+  const owned = ownsProduct(p.slug);
+  return cardShell(p.name, `
+    <div class="card-hero"><img class="shelf-mark" src="/brand/gem.jpg" alt=""></div>
     <h2 class="card-title">${esc(p.name)}</h2>
     <p class="card-kind">${esc(p.kind)} · ${esc(p.category)}</p>
-    <p class="card-tagline">${esc(p.description)}</p>
-    <p><b>How it works:</b> ${isSpark ? "One button, one job — press it and the job gets done, as often as you like." : "One job, fully automated — it runs on its own in the background, without being asked."}</p>
-    ${cardStats([
-      ["Kind", isSpark ? "Spark — one button, one job" : "Plug — runs on its own"],
-      ["Category", p.category],
-      ["Personal", `${v.price} (${v.total} at checkout)`],
-      ["Business", `${other.price} (${other.total} at checkout)`],
-    ])}
+    <p class="card-tagline">${esc(productDescription(p))}</p>
+    <p><b>How it works:</b> ${p.kind === "Spark" ? "One button, one job — press it and the job gets done, as often as you like." : "One job, done on its own in the background, without being asked."}</p>
     <p class="fine">Yours forever once bought — nothing is deleted and nothing is chased if you stop paying for anything monthly.</p>
-    <div class="card-actions">
-      ${buyButton(buyUrl(v.url, p.slug + "-" + storeVariant), v.total, owned)}
-    </div>`;
-  return cardShell(p.name, body);
+    <div class="card-actions">${owned ? `<span class="owned-badge">Yours</span>` : pricingButton("product", p.slug)}</div>`);
 }
 
-function tierCardHtml(tier: "supernova" | "satellite" | "upkeep"): string {
-  if (tier === "supernova") {
-    const owned = state?.freeCode === true || (state?.ownedProducts || []).includes("supernova");
-    return cardShell(
-      "Supernova",
-      `<div class="card-hero"><img class="card-poster" src="/brand/poster-supernova.jpg" loading="lazy" decoding="async" alt="Supernova poster, the whole front office"></div>
-      <h2 class="card-title">Supernova</h2>
-      <p class="card-kind">The full helper · one Brain, one Face, every job duty</p>
-      <p>${esc(TIER_COPY.supernova.body)}</p>
-      ${cardStats([
-        ["Price", "$499.00 ($514.00 at checkout)"],
-        ["Or monthly", "$49/mo · $39/mo on a 2-year plan · $539/yr"],
-        ["Tuning", "Seven yes/no questions set how it talks"],
-        ["Chats", "300 chats a month, free forever — no subscription needed"],
-      ])}
-      <p class="fine">The whole front office in one: messages, calendar, paperwork, and anything else that comes up — and it learns how you like things done.</p>
-      <div class="card-actions">${buyButton(buyUrl(SUPERNOVA.url, "supernova"), "$514.00", owned)}</div>`,
-    );
-  }
-  if (tier === "satellite") {
-    const owned = state?.freeCode === true || (state?.ownedProducts || []).includes("satellite");
-    return cardShell(
-      "Satellite",
-      `<div class="card-hero"><img class="card-poster" src="/brand/poster-satellite.jpg" loading="lazy" decoding="async" alt="Satellite poster, one Brain, one Face, one job duty"></div>
-      <h2 class="card-title">Satellite</h2>
-      <p class="card-kind">The smaller build · one Brain, one Face, one job duty</p>
-      <p>${esc(TIER_COPY.satellite.body)}</p>
-      ${cardStats([
-        ["Price", "$99.00 ($101.97 at checkout)"],
-        ["Or monthly", "$33/mo · $26/mo on a 2-year plan · $363/yr"],
-        ["Chats", "300 chats a month, free forever — no subscription needed"],
-      ])}
-      <div class="card-actions">${buyButton(buyUrl(SATELLITE.url, "satellite"), "$101.97", owned)}</div>`,
-    );
-  }
-  const owned = state?.upkeep === true;
-  return cardShell(
-    "Upkeep",
-    `<div class="card-hero"><img class="card-poster" src="/brand/starburst.jpg" loading="lazy" decoding="async" alt="Upkeep starburst"></div>
-    <h2 class="card-title">Upkeep</h2>
-    <p class="card-kind">The care that keeps your Launch alive · $29.00/month</p>
-    <p>${esc(UPKEEP_COPY.body)}</p>
-    ${cardStats([
-      ["Price", "$29.00/month ($29.87 at checkout)"],
-      ["Includes", UPKEEP_COPY.included.join(" · ")],
-      ["Required?", "Never — every purchase already includes 300 chats a month, free forever"],
-    ])}
-    <div class="card-actions">${buyButton(buyUrl(UPKEEP.url, "upkeep"), "$29.87", owned)}</div>`,
-  );
+function tierCardHtml(tier: TierId): string {
+  const shell = (title: string, kind: string, body: string) =>
+    cardShell(title, `<div class="card-hero"><img class="card-poster" src="/brand/starburst.jpg" loading="lazy" decoding="async" alt=""></div><h2 class="card-title">${esc(title)}</h2><p class="card-kind">${esc(kind)}</p>${body}<div class="card-actions">${ownsTier(tier) ? `<span class="owned-badge">Yours</span>` : pricingButton("tier", tier)}</div>`);
+  if (tier === "supernova") return shell("Supernova", "The full helper", `<p>The full helper — every job duty, in one Face, written carefully and tested until it works; how it talks is set by seven plain yes/no questions.</p>${cardStats([["Tuning", "Seven yes/no questions set how it talks"], ["Chats", "300 chats a month, free forever"]])}<p class="fine">The whole front office in one: messages, calendar, paperwork, and anything else that comes up — and it learns how you like things done.</p>`);
+  if (tier === "satellite") return shell("Satellite", "One job duty", `<p>One Face, one job duty, written and tested the same careful way.</p>${cardStats([["Chats", "300 chats a month, free forever"]])}`);
+  if (tier === "nova") return shell("Nova", "For your own day", `<p>A helper for your own day: new mail that needs you, replies in your words, your calendar and reminders, a morning briefing, and gentle check-ins.</p><ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul><p class="fine">The business set stays locked on Nova alone — it opens with a business Launch, Supernova or Satellite, on the Business side.</p>${cardStats([["Chats", "300 chats a month, free forever"]])}`);
+  if (tier === "personal-upkeep") return shell("Personal Upkeep", "Optional care", `<p>Updates as they come out, and help first when you need it — only if you want it.</p><p class="fine">Never required. Every purchase already includes 300 chats a month, free forever.</p>`);
+  return shell("Upkeep", "Optional care", `<p>${esc(UPKEEP_COPY.body)}</p>${cardStats([["Includes", UPKEEP_COPY.included.join(" · ")], ["Required?", "Never — every purchase already includes 300 chats a month, free forever"]])}`);
 }
 
 function personalityCardHtml(): string {
-  return cardShell(
-    "Personality Builder",
-    `<h2 class="card-title">Personality Builder</h2>
-    <p class="card-kind">Spark · one button, one job</p>
-    <p class="card-tagline">The extra attribute that builds a personality for your interface — for a Spark or Plug that doesn't come with one.</p>
-    ${cardStats([
-      ["Kind", "Spark — one button, one job"],
-      ["Price", "$19–$25"],
-    ])}`,
-  );
+  return cardShell("Personality Builder", `<div class="card-hero"><img class="shelf-mark" src="/brand/gem.jpg" alt=""></div>
+    <h2 class="card-title">Personality Builder</h2><p class="card-kind">Spark · one button, one job</p>
+    <p class="card-tagline">Gives a Spark or Plug a personality of its own, for one that doesn't come with one.</p>
+    <div class="card-actions">${pricingButton("personality", "personality-builder")}</div>`);
+}
+
+function pricingExplanationHtml(): string {
+  return `<div class="pricing-body">
+    <p><b>First, what are these things?</b> A Launch is what gives this app someone to talk to. With no Launch, there is no one to talk to. A Launch comes in two kinds: a Supernova for a business, or a Nova for your own day. Each one has its own way of helping, like reading your messages with you, checking your calendar, or drafting notes in your words.</p>
+    <p><b>A Spark</b> is one button for one job. You press it, it does that one job, and you can press it again as often as you like. It never runs out and it never dies. <b>A Plug</b> is the same idea, except you do not press anything. It runs on its own, in the background, and does its job without being asked.</p>
+    <p><b>A Supernova</b> is the full helper. It is the whole front office in one: messages, calendar, paperwork, and anything else that comes up, and it learns how you like things done. <b>A Satellite</b> is a smaller version of the same thing, for one job at a time, with one way of talking and one way of looking. <b>Nova</b> is the helper for your own day, not a business: one inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins. The business set — inbox, calendar and files worked in chat, Switchboard — email to contacts who have approved you, checks and reminders, more than one account, and a helper who knows your business — stays locked on Nova alone, and opens with a Supernova or a Satellite.</p>
+    <p><b>Upkeep</b> is the care that keeps your helper working well: unlimited chats, updates as they come out, help first when you need it, and talking out loud instead of typing. Upkeep is never required. Every purchase already includes 300 chats a month, free forever, with no monthly payment needed.</p>
+    <p><b>How paying works.</b> Some things you pay for once, and then they are yours forever. That is how Sparks, Plugs, Supernova, and Satellite work when you buy them outright. Or you can pay month by month instead. Paying monthly costs less at the start, and if you stop paying, the live help pauses until you start again. What you already bought stays on your phone, nothing is deleted and nothing is chased. Paying for two years at a time costs less each month, because you are committing for longer. Paying for a whole year at once costs the same as 11 months, so the 12th month is free.</p>
+    <p><b>Why does it cost what it does?</b> Each helper is written out, line by line, for the way you actually work, then tested until it works properly, and then kept working with updates. You are paying for that work, and for a helper that is built around your day, not a generic one.</p>
+    <p><b>The small print, in plain words.</b> When you pay, the card company adds a small fee of 3 percent, and the checkout page shows you the full total before you pay anything, so there are no surprises. Everything carries a 14-day money-back promise: if it isn't for you, say so within 14 days and we refund you in full. If you buy Upkeep with your first purchase, you get 15 percent off your purchases while Upkeep stays on.</p>
+    <p class="pricing-contact"><b>Questions? Please ask.</b> No question is too small, and you do not need to know anything about technology to ask it. Email us at <a href="mailto:prism5labscontact@gmail.com">prism5labscontact@gmail.com</a> or call <a href="tel:+19203937294">(920) 393-7294</a>. We will explain it in plain words, and help you pick what fits.</p>
+  </div>`;
+}
+
+async function loadStripeStatus(): Promise<void> {
+  try {
+    const r = await api.stripeStatus();
+    if (r && r.ok) stripeStatusData = r;
+  } catch {
+    // No answer: the pricing sheet simply leaves the unlock line out.
+  }
+}
+function unlockLineHtml(): string {
+  if (!stripeStatusData) return "";
+  return `<p class="fine">${stripeStatusData.configured ? "A purchase unlocks by itself as soon as the payment lands." : "Automatic unlocks are off just now — a purchase still unlocks with a code, in You. Ask us if yours has not arrived."}</p>`;
+}
+type PriceField = { price: string; total: string; url: string };
+function priceOffer(label: string, f: PriceField, hint: string, primary = true): string {
+  return `<div class="pricing-offer"><p><b>${esc(label)}:</b> ${esc(f.price)} <span class="fine">(${esc(f.total)} at checkout)</span></p>${primary ? buyButton(buyUrl(f.url, hint), f.total, false) : `<a class="btn" href="${esc(buyUrl(f.url, hint))}" target="_blank" rel="noopener">Buy ${esc(label)} — ${esc(f.total)}</a>`}</div>`;
+}
+// Built ONLY in the pricing-open handler. Owned items never reach a
+// buy link here either, even if state changed under an open sheet.
+function pricingSheetHtml(kind: string, id: string): string {
+  let title = "our helpers";
+  let offers = "";
+  let owned = false;
+  if (kind === "photon") {
+    const p = PHOTONS.find((x) => x.name === id); if (!p) return "";
+    title = superLabel(p); owned = ownsPhoton(id);
+    // A named Face is one-time only: generic monthly Supernova links
+    // do not grant her, so they are never offered as if they did.
+    offers = priceOffer("Once", SUPERNOVA, "Supernova-" + p.name);
+  } else if (kind === "atom") {
+    const a = ATOMS.find((x) => x.name === id); if (!a) return "";
+    title = novaLabel(a); owned = ownsAtom(id);
+    offers = priceOffer("Once", NOVA, "Nova-" + a.name);
+  } else if (kind === "product") {
+    const p = PRODUCTS.find((x) => x.slug === id); if (!p) return "";
+    title = p.name; owned = ownsProduct(id);
+    const sideNow = sideOrDefault();
+    const first = sideNow === "personal" ? "personal" : "business";
+    const second = first === "personal" ? "business" : "personal";
+    const label = (x: string) => x === "personal" ? "Personal" : "Business";
+    offers = priceOffer(label(first), p[first], `${p.slug}-${first}`) + priceOffer(label(second), p[second], `${p.slug}-${second}`, false);
+  } else if (kind === "personality") {
+    title = "Personality Builder";
+    offers = `${cardStats([["Price", "$19–$25"]])}<p>There is no checkout for this one yet — ask us and we will set it up with you.</p><p><a href="mailto:prism5labscontact@gmail.com">prism5labscontact@gmail.com</a> · <a href="tel:+19203937294">(920) 393-7294</a></p>`;
+  } else if (kind === "tier") {
+    const tier = id as TierId; owned = ownsTier(tier);
+    if (tier === "supernova") { title = "Supernova"; offers = priceOffer("Once", SUPERNOVA, "supernova") + priceOffer("Monthly", SUPERNOVA.monthly, "supernova-monthly", false) + priceOffer("2-year plan, monthly", SUPERNOVA.twoYear, "supernova-two-year", false) + priceOffer("Yearly", SUPERNOVA.annual, "supernova-annual", false); }
+    else if (tier === "satellite") { title = "Satellite"; offers = priceOffer("Once", SATELLITE, "satellite") + priceOffer("Monthly", SATELLITE.monthly, "satellite-monthly", false) + priceOffer("2-year plan, monthly", SATELLITE.twoYear, "satellite-two-year", false) + priceOffer("Yearly", SATELLITE.annual, "satellite-annual", false); }
+    else if (tier === "nova") { title = "Nova"; offers = priceOffer("Once", NOVA, "nova-personal") + priceOffer("Monthly", NOVA.monthly, "nova-monthly", false); }
+    else if (tier === "personal-upkeep") { title = "Personal Upkeep"; offers = priceOffer("Monthly", PERSONAL_UPKEEP, "personal-upkeep"); }
+    else { title = "Upkeep"; offers = priceOffer("Monthly", UPKEEP, "upkeep"); }
+  } else {
+    const personal = sideOrDefault() === "personal";
+    const spark = PRODUCTS.find((p) => p.kind === "Spark")!;
+    const plug = PRODUCTS.find((p) => p.kind === "Plug")!;
+    const v = personal ? "personal" : "business";
+    const row = (n: string, f: PriceField): [string, string] => [n, `${f.price} (${f.total} at checkout)`];
+    offers = cardStats(personal
+      ? [row("Nova, once", NOVA), row("Nova, monthly", NOVA.monthly), row("Personal Upkeep", PERSONAL_UPKEEP), row("A Spark", spark[v]), row("A Plug", plug[v])]
+      : [row("Supernova, once", SUPERNOVA), row("Supernova, monthly", SUPERNOVA.monthly), row("Satellite, once", SATELLITE), row("Upkeep", UPKEEP), row("A Spark", spark[v]), row("A Plug", plug[v])])
+      + `<p>Close this and pick a face or a job — its own checkout sits on its page, after this same explanation.</p>`;
+  }
+  const back = kind === "generic" ? "" : `<button type="button" class="btn" data-action="pricing-back" data-kind="${esc(kind)}" data-id="${esc(id)}">Back</button>`;
+  return cardShell("Understand our pricing", `<h2 class="card-title">Understand our pricing</h2>${pricingExplanationHtml()}<div class="pricing-choice"><h3>For ${esc(title)}</h3>${owned ? `<span class="owned-badge">Yours</span>` : `${perkBanner()}${offers}`}${unlockLineHtml()}${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}${back}</div>`);
 }
 
 function openPhotonCard(name: string, opener: HTMLElement | null) {
@@ -625,9 +625,8 @@ function openPhotonCard(name: string, opener: HTMLElement | null) {
 }
 
 // An Atom's character card, mirroring a Photon's: portrait, tagline,
-// focus, introduction, and the plain price. An owned Atom gets the
-// same "Start chatting" button a Photon gets, opening its thread;
-// an unowned Atom keeps the buy button.
+// focus and introduction. An owned Atom gets the same
+// "Start chatting" button a Photon gets, opening its thread.
 function atomCardHtml(a: (typeof ATOMS)[number]): string {
   // The Nova product opens every Atom's chat on the server, so its
   // owners count as owning each Atom here too.
@@ -648,14 +647,9 @@ function atomCardHtml(a: (typeof ATOMS)[number]): string {
     <p><b>What ${esc(novaLabel(a))} does out of the box:</b> ${esc(a.focus)}</p>
     <p class="card-intro">“${esc(a.intro.replaceAll("{name}", novaLabel(a)))}”</p>
     ${story ? `<p><b>How ${esc(novaLabel(a))} began:</b> ${esc(story)}</p>` : ""}
-    ${cardStats([
-      ["Price", "$79.00 ($81.37 at checkout)"],
-      ["Or monthly", "$10/mo ($10.30 at checkout)"],
-      ["Chats", "300 chats a month, free forever — no subscription needed"],
-    ])}
-    <p class="fine">A Nova is for your own day, not a business: your inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins.</p>
     <div class="card-actions">
-      ${owned ? `<span class="owned-badge">Owned — yours already</span><button class="btn primary" data-action="card-chat-atom" data-atom="${esc(a.name)}">Start chatting</button>` : buyButton(buyUrl(NOVA.url, "Nova-" + a.name), "$81.37", false)}
+      ${cardStats([["Chats", "300 chats a month, free forever"]])}<p class="fine">A Nova is for your own day, not a business: your inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins.</p>
+      ${owned ? `<span class="owned-badge">Yours</span><button class="btn primary" data-action="card-chat-atom" data-atom="${esc(a.name)}">Start chatting</button>` : pricingButton("atom", a.name, `Make ${novaLabel(a)} yours when you're ready.`)}
     </div>`;
   return cardShell(novaLabel(a), body);
 }
@@ -674,7 +668,7 @@ function openProductCard(slug: string, opener: HTMLElement | null) {
   if (p) openCard(productCardHtml(p), opener);
 }
 
-function openTierCard(tier: "supernova" | "satellite" | "upkeep", opener: HTMLElement | null) {
+function openTierCard(tier: TierId, opener: HTMLElement | null) {
   openCard(tierCardHtml(tier), opener);
 }
 
@@ -968,7 +962,7 @@ function parseMemoryFile(
       source: "Notes file",
       title,
       content: clean,
-      summary: `${clean.length.toLocaleString()} characters of notes from ${name}.`,
+      summary: `Notes from ${name}.`,
     };
   }
   if (!lower.endsWith(".json")) {
@@ -994,7 +988,7 @@ function parseMemoryFile(
     source,
     title: parsed.title,
     content: parsed.content,
-    summary: `${parsed.count} message${parsed.count === 1 ? "" : "s"} from ${name}, ${parsed.content.length.toLocaleString()} characters.`,
+    summary: `${parsed.count} message${parsed.count === 1 ? "" : "s"} from ${name}.`,
   };
 }
 
@@ -1110,7 +1104,7 @@ function dayMoveQuick(when: string) {
 }
 
 function renderDayBriefing(): string {
-  const back = `<button class="back-btn" data-action="day-back">← Back to chat</button>`;
+  const back = `<button class="back-btn" data-action="day-back">← Faces</button>`;
   if (dayLoading || !dayData) {
     return `<section class="front">${back}<div class="card"><h2>Start My Day</h2><p class="fine">Gathering today's items…</p></div></section>`;
   }
@@ -1120,7 +1114,7 @@ function renderDayBriefing(): string {
   const progress = `${dayHandled} handled · ${items.length} left`;
   const calNote =
     dayData.calendar && !dayData.calendar.connected
-      ? `<p class="fine">${esc(dayData.calendar.message || "Calendar is not connected yet.")}</p><div class="row"><button class="btn" data-action="goto" data-tab="connected">Connect it in Connected</button></div>`
+      ? `<p class="fine">${esc(dayData.calendar.message || "Calendar is not connected yet.")}</p><div class="row"><button class="btn" data-action="goto-connections">Connect Google</button></div>`
       : dayData.calendar && dayData.calendar.message
         ? `<p class="fine">${esc(dayData.calendar.message)}</p>`
         : "";
@@ -1184,253 +1178,39 @@ function renderDayBriefing(): string {
   </section>`;
 }
 
-// ---------- Chat front page ----------
-// One home screen, one job (redesign, Nov 19, 2026): your day, and
-// nothing else competing with it. The hero image, the name form, the
-// usage meter, the upsell line and the mission strip all left this
-// screen — the name and the meter live under You now, and buying
-// lives in the Store. The roster left too (Neil, Nov 28, 2026): the
-// front no longer presents each character — Meet the Supernovas /
-// Meet the Novas in the Store is where each Face is presented. The
-// empty state has one way forward: the Store tab, which is the one
-// place to get a Face.
-// ---------- Vending machines ----------
-// The rosters live in two rotating-drum merchandisers now (Nov 22,
-// 2026), modelled on the classic rotating-drum cabinet Neil picked
-// from his reference photo: a lit Prism 5 Labs marquee, a curved
-// glass-fronted drum whose compartments carry one Face each like a
-// packaged good on a shelf, a side panel with a backlit display, a
-// code keypad, a coin slot and a cherry DISPENSE button, a brass
-// maker's plate, and a pickup bay underneath. The full roster also
-// sits in a dropdown list under each machine, closed by default.
-// The drum steps one compartment at a time — Prev/Next, the keypad,
-// the list, or a horizontal drag on the glass — and the front
-// compartment is the selection, lit behind the glass while the rest
-// curve away and dim. There is NO auto-advance: the drum moves only
-// when the visitor works it, and the turn is instant under reduced
-// motion. In the Store, DISPENSE drops the selected Face's ordinary
-// store card into the bay — the buy flow itself is unchanged, and
-// the Store stays the only place to buy or redeem. The machines are
-// the Store's alone now (Neil, Nov 28, 2026): the Chat front carried
-// the same two machines for owned Faces until that day, and the
-// roster came off the homepage — presenting each character is what
-// Meet them is for. The current selection is remembered per machine
-// across re-renders, the same way storeOpen is.
-const machineIndex: Record<string, number> = {};
-
-interface MachineItem {
-  code: string;
-  name: string;
-  // The name the open actions use (a Photon's base name; the display
-  // name can differ once the owner renames a Face).
-  openName: string;
-  role: string;
-  price: string;
-  pack: string;
-  bay?: string;
+// ---------- Faces ----------
+// The people are the home screen. One portrait, one name, one line.
+function faceTile(name: string, isAtom: boolean, owned: boolean, direct = owned): string {
+  const photon: any = PHOTONS.find((x) => x.name === name);
+  const atom: any = ATOMS.find((x) => x.name === name);
+  const f = isAtom ? atom : photon;
+  if (!f) return "";
+  const label = owned ? displayTitleForName(name) : isAtom ? novaLabel(f) : superLabel(f);
+  const portrait = isAtom ? atomPortraitHtml(name, 220) : portraitHtml(portraitNameOf(f), 220);
+  const action = direct
+    ? `data-action="open-face" data-photon="${esc(name)}"`
+    : isAtom ? `data-action="atom-info" data-atom="${esc(name)}"` : `data-action="photon-info" data-photon="${esc(name)}"`;
+  return `<button class="face-tile" ${action} aria-label="${direct ? "Talk to" : "Meet"} ${esc(label)}">${portrait}<span class="face-tile-name">${esc(label)}</span><span class="face-tile-line">${esc(f.tagline)}</span>${direct && isPinnedFace(name) ? `<span class="face-tile-pin">Pinned</span>` : owned && !direct ? `<span class="face-tile-pin">Yours</span>` : ""}</button>`;
 }
-
-function machineCode(i: number): string {
-  return `${i < 6 ? "A" : "B"}${(i % 6) + 1}`;
+function faceWall(ownedOnly: boolean): string {
+  if (ownedOnly) {
+    const faces = [...chatableFaces()].sort((a,b)=>Number(isPinnedFace(b.name))-Number(isPinnedFace(a.name)));
+    return `<div class="face-wall">${faces.map(f=>faceTile(f.name,f.isAtom,true)).join("")}</div>`;
+  }
+  const personal = sideOrDefault() === "personal";
+  const roster = personal ? ATOMS.map(a=>({name:a.name,isAtom:true})) : PHOTONS.map(x=>({name:x.name,isAtom:false}));
+  const mine = new Set(chatableFaces().map(f=>f.name));
+  return `<div class="face-wall">${roster.map(f=>faceTile(f.name,f.isAtom,mine.has(f.name),false)).join("")}</div>`;
 }
-
-// Signed distance of compartment i from the front, in steps.
-function machineOffset(i: number, idx: number, n: number): number {
-  let off = (i - idx) % n;
-  if (off > n / 2) off -= n;
-  if (off < -n / 2) off += n;
-  return off;
+function rowButton(action: string, view: string, label: string, note = ""): string {
+  return `<button class="plain-row" data-action="${action}" data-view="${esc(view)}"><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</span><span aria-hidden="true">›</span></button>`;
 }
-
-function machineHtml(
-  id: string,
-  opts: {
-    title: string;
-    priceLine: string;
-    listLabel: string;
-    dispenseAction: string;
-    kind: "photon" | "atom";
-    items: MachineItem[];
-  },
-): string {
-  const items = opts.items;
-  const n = items.length;
-  const idx = Math.min(machineIndex[id] || 0, n - 1);
-  const step = 360 / n;
-  const radius = n <= 1 ? 0 : n === 2 ? 70 : Math.round(52 / Math.tan(Math.PI / n));
-  const panels = items
-    .map((it, i) => {
-      const dist = Math.abs(machineOffset(i, idx, n));
-      const style = `transform: rotateY(${i * step}deg) translateZ(${radius}px); opacity: ${dist === 0 ? 1 : dist === 1 ? 0.72 : dist === 2 ? 0.45 : 0}; visibility: ${dist <= 2 ? "visible" : "hidden"}`;
-      return `<div class="machine-panel${dist === 0 ? " front" : ""}" data-index="${i}" data-code="${esc(it.code)}" data-name="${esc(it.name)}" data-open-name="${esc(it.openName)}" data-role="${esc(it.role)}" data-price="${esc(it.price)}" style="${style}">
-        <div class="machine-pack">
-          <div class="pack-top">${logoHtml(10)}<span>PRISM 5 LABS</span></div>
-          ${it.pack}
-          <div class="pack-code">${esc(it.code)}</div>
-        </div>
-      </div>`;
-    })
-    .join("");
-  const sel = items[idx];
-  const keys = items
-    .map(
-      (it, i) =>
-        `<button class="machine-key${i === idx ? " active" : ""}" data-action="machine-key" data-machine="${id}" data-index="${i}" aria-label="Show ${esc(it.name)}">${esc(it.code)}</button>`,
-    )
-    .join("");
-  const list = items
-    .map(
-      (it, i) =>
-        `<button class="machine-list-item${i === idx ? " active" : ""}" data-action="machine-key" data-machine="${id}" data-index="${i}"><span class="list-code">${esc(it.code)}</span>${esc(it.name)}</button>`,
-    )
-    .join("");
-  const bay = items.some((it) => it.bay)
-    ? `<div class="machine-bay">
-        <div class="machine-bay-flap" aria-hidden="true">PUSH</div>
-        ${items.map((it, i) => `<div class="machine-bay-card${i === idx ? " active" : ""}">${it.bay || ""}</div>`).join("")}
-      </div>`
-    : "";
-  return `<div class="machine" data-machine="${id}" data-kind="${opts.kind}" role="region" aria-label="${esc(opts.title)} vending machine">
-    <div class="machine-marquee">
-      <span class="machine-marquee-mark">${logoHtml(22)}</span>
-      <span class="machine-marquee-brand">PRISM 5 LABS</span>
-      <span class="machine-marquee-title">${esc(opts.title)}</span>
-      ${opts.priceLine ? `<span class="machine-marquee-price">${esc(opts.priceLine)}</span>` : ""}
-    </div>
-    <div class="machine-body">
-      <div class="machine-window">
-        <div class="machine-drum" style="transform: rotateY(${-idx * step}deg)">${panels}</div>
-        <div class="machine-glass" aria-hidden="true"></div>
-      </div>
-      <div class="machine-side">
-        <div class="machine-lcd" aria-live="polite">
-          <span class="lcd-code">${esc(sel.code)}</span>
-          <span class="lcd-name">${esc(sel.name)}</span>
-          <span class="lcd-role">${esc(sel.role)}</span>
-          ${sel.price ? `<span class="lcd-price">${esc(sel.price)}</span>` : ""}
-        </div>
-        <div class="machine-keypad" role="group" aria-label="Pick a compartment by code">${keys}</div>
-        <div class="machine-controls">
-          <button class="btn machine-step-btn" data-action="machine-prev" data-machine="${id}" aria-label="Previous in ${esc(opts.title)}">← Prev</button>
-          <span class="machine-coin" aria-hidden="true"></span>
-          <button class="btn machine-step-btn" data-action="machine-next" data-machine="${id}" aria-label="Next in ${esc(opts.title)}">Next →</button>
-        </div>
-        <div class="machine-plate">${logoHtml(12)}<span>Prism 5 Labs</span></div>
-      </div>
-    </div>
-    <button class="machine-dispense-btn" data-action="${opts.dispenseAction}" data-machine="${id}">DISPENSE</button>
-    ${bay}
-    <div class="machine-list">
-      <button type="button" class="machine-list-head" data-action="machine-list-toggle" aria-expanded="false">${esc(opts.listLabel)}</button>
-      <div class="collapse"><div class="collapse-inner"><div class="machine-list-items">${list}</div></div></div>
-    </div>
-  </div>`;
-}
-
-// Step a machine without a full re-render: the drum turns in place,
-// so the page does not jump and the Store's open sections stay open.
-function machineGo(id: string, next: number): void {
-  const root = document.querySelector(`.machine[data-machine="${id}"]`);
-  if (!root) return;
-  const panels = [...root.querySelectorAll(".machine-panel")] as HTMLElement[];
-  if (!panels.length) return;
-  const n = panels.length;
-  const idx = ((next % n) + n) % n;
-  machineIndex[id] = idx;
-  const step = 360 / n;
-  const drum = root.querySelector(".machine-drum") as HTMLElement | null;
-  if (drum) drum.style.transform = `rotateY(${-idx * step}deg)`;
-  panels.forEach((pn, i) => {
-    const dist = Math.abs(machineOffset(i, idx, n));
-    pn.classList.toggle("front", dist === 0);
-    pn.style.opacity = dist === 0 ? "1" : dist === 1 ? "0.72" : dist === 2 ? "0.45" : "0";
-    pn.style.visibility = dist <= 2 ? "visible" : "hidden";
-  });
-  const sel = panels[idx].dataset;
-  const setText = (cls: string, v: string) => {
-    const el = root.querySelector(`.${cls}`) as HTMLElement | null;
-    if (el) el.textContent = v;
-  };
-  setText("lcd-code", sel.code || "");
-  setText("lcd-name", sel.name || "");
-  setText("lcd-role", sel.role || "");
-  setText("lcd-price", sel.price || "");
-  root.querySelectorAll(".machine-key, .machine-list-item").forEach((k) => {
-    k.classList.toggle(
-      "active",
-      Number((k as HTMLElement).dataset.index || -1) === idx,
-    );
-  });
-  root.querySelectorAll(".machine-bay-card").forEach((c, i) => {
-    c.classList.toggle("active", i === idx);
-  });
+function smallScreen(title: string, backAction: string, body: string): string {
+  return `<section><button class="back-btn" data-action="${backAction}">← Back</button><h1 class="page-title">${esc(title)}</h1>${body}</section>`;
 }
 
 function renderChatFront(): string {
-  // The state payload names this list "supernovas" (stateFor in
-  // src/server.ts). This line read "photons" — a leftover the Nov 25
-  // wording sweep missed — so the list was always empty and the Chat
-  // front showed an owner's Novas but never their Supernovas
-  // (Neil, Nov 25, 2026: "only seeing Novas and no Supernovas").
-  const owned = (state?.supernovas || []).filter((p: any) => p.owned);
-  // Owned Atoms, the same rule the server chats by: the Atom's own row,
-  // the Nova product (which opens every Atom), or the free code.
-  const ownsEveryAtom =
-    state?.freeCode === true || (state?.ownedProducts || []).includes("nova");
-  const ownedNovas = ATOMS.filter(
-    (a) => ownsEveryAtom || (state?.ownedNovas || []).includes(a.name),
-  );
-  // No roster on the front (Neil, Nov 28, 2026): the homepage does
-  // not say each character — the vending machines that paraded every
-  // owned Face here, one compartment per character with its name,
-  // tagline and a "See all N" name list, are gone. Presenting each
-  // character is what Meet the Supernovas / Meet the Novas in the
-  // Store is for, and those machines stay there. An owner gets one
-  // plain card pointing at them; the front itself keeps the day —
-  // the greeting, Start My Day, Pinned, notes and search above.
-  const ownedHtml =
-    owned.length > 0 || ownedNovas.length > 0
-      ? `<div class="card empty-panel">
-          <div class="card-head"><img class="mark" src="/brand/gem.jpg" alt=""><h2>Your Faces</h2></div>
-          <p class="fine">Each Nova and Supernova is presented in the Store, one by one.</p>
-          <button class="btn store-outline store-btn" data-action="goto" data-tab="store">Meet them in the Store</button>
-        </div>`
-      : `<div class="card empty-panel">
-          <div class="card-head"><img class="mark" src="/brand/gem.jpg" alt=""><h2>Nothing to talk to yet.</h2></div>
-          <button class="btn store-outline store-btn" data-action="goto" data-tab="store">Browse the Store</button>
-        </div>`;
-  // The Business / Personal switch, on the front itself (Nov 25,
-  // 2026): before this it lived only at the top of the Store and down
-  // in You → Settings, so an owner on the Chat front had to hunt for
-  // it. Same side-pick action as everywhere else — the choice
-  // persists on the device and the account, and the Store follows.
-  const isPersonalSide = sideOrDefault() === "personal";
-  const sideSwitchHtml = `
-    <div class="store-side-switch front-side-switch" role="group" aria-label="Business or Personal">
-      <button class="btn${isPersonalSide ? "" : " primary"}" data-action="side-pick" data-side="business" aria-pressed="${isPersonalSide ? "false" : "true"}">Business</button>
-      <button class="btn${isPersonalSide ? " primary" : ""}" data-action="side-pick" data-side="personal" aria-pressed="${isPersonalSide ? "true" : "false"}">Personal</button>
-    </div>`;
-  const ownedPhotonNames = new Set(owned.map((p: any) => p.name));
-  const ownedAtomNames = new Set(ownedNovas.map((a) => a.name));
-  const pinnedOwned = pinnedFaces.filter(
-    (name) => ownedPhotonNames.has(name) || ownedAtomNames.has(name),
-  );
-  const pinnedHtml = pinnedOwned.length
-    ? `<h2 class="front-strip-label">Pinned</h2><div class="pinned-list">` +
-      pinnedOwned
-        .map((name) => {
-          const photonObj = owned.find((p: any) => p.name === name);
-          const label = displayTitleForName(name);
-          return photonObj
-            ? `<button class="btn pinned-row" data-action="open-photon" data-photon="${esc(name)}">${esc(label)}</button>`
-            : `<button class="btn pinned-row" data-action="open-atom" data-atom="${esc(name)}">${esc(label)}</button>`;
-        })
-        .join("") +
-      `</div>`
-    : "";
-  // The notes view across Faces: every conversation carrying a note,
-  // each row opening that thread. Like the Pinned strip above, the
-  // card simply isn't there when there is nothing to show.
+  const mine = chatableFaces();
   const notesHtml = threadNotesList.length
     ? `<div class="card" id="thread-notes">
         <h3>Your notes</h3>
@@ -1500,21 +1280,16 @@ function renderChatFront(): string {
       ${searchResultsHtml}
       <p class="fine"><a href="${esc(api.exportAllUrl())}" download>Export all conversations</a> — one Markdown file with every conversation you hold.</p>
     </div>`;
-  return `
-  <section class="front">
-    ${sideSwitchHtml}
-    <div class="front-body">
-      <h3 class="greeting">Howdy, <span class="greeting-accent">neighbor!</span></h3>
-    </div>
-    ${ownsStartMyDay()
-      ? `<button class="day-strip" data-action="day-start"><img src="/brand/gem.jpg" alt=""><span>Start My Day</span></button>`
-      : ""}
-    ${pinnedHtml}
-    ${notesHtml}
-    ${starredHtml}
-    ${tagsHtml}
-    ${searchHtml}
-    ${ownedHtml}
+  const moreOpen = !!conversationSearchQuery;
+  const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${searchHtml}${notesHtml}${starredHtml}${tagsHtml}</div></div></div>`;
+  const googleOffer = mine.length && googleConnectionState() === "not-connected"
+    ? `<button class="plain-row quiet-offer" data-action="goto-connections"><span>Connect Google<small>So your Face can help with mail and calendar</small></span><span>›</span></button>` : "";
+  return `<section class="front faces-front">
+    <div class="faces-head"><h1 class="page-title">Faces</h1><button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Search, notes, starred and tags">···</button></div>
+    ${more}
+    ${ownsStartMyDay() ? `<button class="day-strip" data-action="day-start"><img src="/brand/gem.jpg" alt=""><span>Start My Day</span></button>` : ""}
+    ${mine.length ? faceWall(true) : `<p class="page-lede">Meet them.</p>${faceWall(false)}`}
+    ${googleOffer}
   </section>`;
 }
 
@@ -1565,18 +1340,16 @@ function renderChatThread(): string {
   // superimposed over the top of the conversation, below.
   const botMsg = (text: string, streaming = false) =>
     `<div class="msg bot${streaming ? " streaming" : ""}"><p>${text ? esc(text) : `<span class="waiting" role="status"><span class="atom" aria-hidden="true"><span class="atom-ring"><span class="atom-electron"></span></span><span class="atom-core"></span></span><span class="waiting-line">${esc(face)} is on it…</span></span>`}</p></div>`;
-  // The star is a small ghost mark superimposed on the message's
-  // corner, not a labelled button standing under every message.
-  const starBtn = (m: any) =>
-    typeof m.id === "number"
-      ? `<button class="star-btn${isStarredMessage(m.id) ? " starred" : ""}" data-action="${isStarredMessage(m.id) ? "unstar-message" : "star-message"}" data-photon="${esc(p.name)}" data-message-id="${esc(String(m.id))}" aria-label="${isStarredMessage(m.id) ? "Unstar this message" : "Star this message"}" title="${isStarredMessage(m.id) ? "Unstar" : "Star"}">${isStarredMessage(m.id) ? "★" : "☆"}</button>`
-      : "";
+  // No furniture on messages. A long press (or right-click / Enter
+  // when focused) opens the one message action: star or unstar.
+  const msgAttrs = (m: any) => typeof m.id === "number"
+    ? ` tabindex="0" data-message-id="${esc(String(m.id))}" data-photon="${esc(p.name)}" data-starred="${isStarredMessage(m.id)}" aria-label="Message. Long press to ${isStarredMessage(m.id) ? "unstar" : "star"}."` : "";
   const msgs = threadMessages.length
     ? threadMessages
         .map((m: any) =>
           m.role === "user"
-            ? `<div class="msg-row"><div class="msg user"><p>${esc(m.content)}</p></div>${starBtn(m)}</div>`
-            : `<div class="msg-row">${botMsg(m.content, !!m.streaming)}${starBtn(m)}</div>`,
+            ? `<div class="msg-row message-actionable"${msgAttrs(m)}><div class="msg user"><p>${esc(m.content)}</p></div></div>`
+            : `<div class="msg-row message-actionable"${msgAttrs(m)}>${botMsg(m.content, !!m.streaming)}</div>`,
         )
         .join("")
     // Empty thread: the helper introduces itself, who it is and what it
@@ -1595,7 +1368,7 @@ function renderChatThread(): string {
   return `
   <section class="thread${look ? ` look-${look.id}` : ""}">
     <div class="thread-head">
-      <button class="back-btn" data-action="back-to-front">← <span>${isAtom ? "Back" : "All Supernovas"}</span></button>
+      <button class="back-btn" data-action="back-to-front">← <span>Faces</span></button>
       <div class="thread-title">
         <select id="face-switch" class="face-switch" aria-label="Choose who to chat with">${switchFaces
           .map(
@@ -1764,7 +1537,7 @@ function renderCustomize(): string {
     .join("");
   return `
   <section class="customize">
-    <button class="back-btn" data-action="custom-back">← ${c.done ? "Back to chat" : "All Supernovas"}</button>
+    <button class="back-btn" data-action="custom-back">← Faces</button>
     <h2 class="page-title">Make ${esc(face)} yours</h2>
     <p class="page-lede">Three quick steps — skip any of them and change any of it later; nothing here blocks chatting.</p>
     <div class="custom-steps">${tabs}</div>
@@ -1850,7 +1623,7 @@ function appendStreamingText(text: string) {
     setTimeout(() => waiting.remove(), 700);
   }
   p.appendChild(document.createTextNode(text));
-  scrollMessages();
+  // No auto-scroll: a landing reply fills in below; the view stays.
 }
 
 // Switchboard: send the Photon's latest reply to Prism 5 by email.
@@ -1881,7 +1654,7 @@ async function reportToPrism(photon: string) {
     toast("Still waiting on Prism 5 to approve the connection.");
   else if (r?.error === "contact_declined") toast("Prism 5 declined the connection.");
   else if (r?.error === "gmail_not_connected")
-    toast("Connect a Gmail account in Connected first, then send.", "err");
+    toast("Connect Gmail in You → Connections first, then send.", "err");
   else toast("That didn't send. Try again.", "err");
 }
 
@@ -1893,18 +1666,20 @@ async function sendChat(text: string): Promise<string | null> {
     input.value = "";
     input.blur();
   }
+  const keepScroll = document.getElementById("messages")?.scrollTop ?? 0;
+  const restoreScroll = () => { const m = document.getElementById("messages"); if (m) m.scrollTop = keepScroll; };
   const err = document.getElementById("chat-error") as HTMLElement | null;
   if (err) err.hidden = true;
   // Optimistic: show the user's message right away.
   threadMessages = [...threadMessages, { role: "user", content: text }];
   render();
-  scrollMessages();
+  restoreScroll();
   // The reply bubble appears at once with the waiting atom, so the app
-  // never looks dead while the brain thinks. Tokens fill it in as they arrive.
+  // never looks dead while the reply is written. Tokens fill it in as they arrive.
   const streaming = { role: "assistant", content: "", streaming: true };
   threadMessages = [...threadMessages, streaming];
   render();
-  scrollMessages();
+  restoreScroll();
   let gotText = "";
   let doneEv: any = null;
   let streamErr: any = null;
@@ -1925,19 +1700,29 @@ async function sendChat(text: string): Promise<string | null> {
   // Fold whatever arrived into the thread and render once, so the bubble
   // is a normal message from here on.
   threadMessages = threadMessages.filter((m) => m !== streaming);
+  // Optimistic messages carry no saved id, so the long-press star had
+  // nothing to act on until the thread was reopened. After a saved
+  // reply, read the thread back once for its ids (scroll kept).
+  const syncSavedIds = async () => {
+    const name = activePhoton || "";
+    const r = await api.thread(name);
+    if (r && r.ok && activePhoton === name && Array.isArray(r.messages)) threadMessages = r.messages;
+  };
   if (doneEv) {
     threadMessages = [...threadMessages, { role: "assistant", content: doneEv.reply || gotText }];
     if (doneEv.meter && state) state.meter = doneEv.meter;
+    await syncSavedIds();
     render();
-    scrollMessages();
+    restoreScroll();
     return doneEv.reply || gotText || null;
   }
   if (gotText) {
     // A partial reply is better than none: show what arrived, plus why it stopped.
     threadMessages = [...threadMessages, { role: "assistant", content: gotText }];
     render();
+    restoreScroll();
     showChatError(streamErr?.message || "The reply stopped partway. Try that again in a moment.");
-    scrollMessages();
+    restoreScroll();
     return gotText;
   }
   if (transportFailed) {
@@ -1947,16 +1732,18 @@ async function sendChat(text: string): Promise<string | null> {
     if (r && r.ok) {
       threadMessages = [...threadMessages, { role: "assistant", content: r.reply }];
       if (r.meter && state) state.meter = r.meter;
+      await syncSavedIds();
       render();
-      scrollMessages();
+      restoreScroll();
       return r.reply || null;
     }
     threadMessages = threadMessages.slice(0, -1);
     render();
+    restoreScroll();
     showChatError(r?.message || "Something went wrong. Try that again in a moment.");
     return null;
   }
-  // The brain answered with an error and nothing arrived. The message was
+  // The reply came back with an error and nothing arrived. The message was
   // not saved and the meter was not touched. Show why.
   threadMessages = threadMessages.slice(0, -1);
   render();
@@ -1998,15 +1785,14 @@ function renderCallScreen(): string {
   const micDisabled = callPhase === "checking" || blocked;
   return `
   <section class="call-screen">
-    <button class="back-btn" data-action="end-call">← Back to chat</button>
+    <button class="back-btn" data-action="end-call">← Faces</button>
     <div class="call-hero">${portraitHtml(portraitNameOf(p), 120)}</div>
     <h2 class="page-title">Call ${esc(face)}</h2>
-    <p class="page-lede">Turn-based voice: you talk, then ${esc(face)} answers out loud — not a live phone call, so ${esc(face)} can't hear you while speaking.</p>
+    <p class="page-lede">You talk, then ${esc(face)} answers out loud — not a live phone call, so ${esc(face)} can't hear you while speaking.</p>
     <p id="call-status" class="call-status" role="status">${esc(callStatusText || "Checking voice…")}</p>
     <p id="call-heard" class="call-heard">${callHeard ? `You said: “${esc(callHeard)}”` : ""}</p>
     <button id="call-mic-btn" class="call-mic${callPhase === "recording" ? " recording" : ""}" data-action="call-mic" ${micDisabled ? "disabled" : ""}>${callPhase === "recording" ? "■ Stop" : "🎙️ Talk"}</button>
-    ${blocked ? `<div class="row call-blocked-actions"><button class="btn primary" data-action="goto" data-tab="store" data-scroll="store-upkeep">Get Upkeep in the Store</button></div>` : ""}
-    <p class="fine">Voice is an Upkeep extra that needs the server's ElevenLabs key — if either is missing, this screen says so instead of pretending.</p>
+    ${blocked ? `<div class="row call-blocked-actions"><button class="btn primary" data-action="tier-info" data-tier="upkeep">About Upkeep</button></div>` : ""}
   </section>`;
 }
 
@@ -2020,7 +1806,7 @@ async function openCall(name: string) {
   const gate = await api.voice(name);
   if (!gate || !gate.ok) {
     setCallPhase("blocked");
-    setCallStatus(gate?.message || "Voice isn't available right now.");
+    setCallStatus(gate?.error === "needs_upkeep" ? "Live voice comes with Upkeep." : "Live voice isn't available yet — that's on us, not your phone.");
     render();
     return;
   }
@@ -2028,7 +1814,7 @@ async function openCall(name: string) {
   if (!s || !s.ok || !s.configured) {
     setCallPhase("blocked");
     setCallStatus(
-      s?.message || "Live voice isn't set up yet — the server needs an ElevenLabs key.",
+      "Live voice isn't available yet — that's on us, not your phone.",
     );
     render();
     return;
@@ -2082,7 +1868,7 @@ async function speakReply(photon: string, text: string) {
   }
   if (r.fallback) {
     setCallStatus(
-      "That voice pick has no matching ElevenLabs voice, so I'm using the house voice for this one.",
+      "That voice isn't available out loud, so I'm using the house voice for this one.",
     );
   }
   if (!callAudio) callAudio = new Audio();
@@ -2112,14 +1898,14 @@ async function toggleCallMic() {
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-    setCallStatus("This browser can't record voice. Try a modern phone browser.");
+    setCallStatus("This phone can't record voice here.");
     return;
   }
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
-    setCallStatus("Microphone access was denied — allow it in the browser and try again.");
+    setCallStatus("The microphone wasn't allowed — turn it on for this app and try again.");
     return;
   }
   callStream = stream;
@@ -2218,11 +2004,11 @@ function renderSwitchboardContacts(): string {
     </form>
     <div class="import-box">
       <h4>Import from your phone</h4>
-      <p class="fine">Pick a .vcf or .csv file — read on this device only, and nothing is sent until you tap Request connection on a person.</p>
-      <label class="btn" for="import-file">Choose a .vcf or .csv file</label>
+      <p class="fine">Pick a contacts file (.vcf or .csv) — read on this device only, and nothing is sent until you tap Request connection on a person.</p>
+      <label class="btn" for="import-file">Choose a contacts file</label>
       <input id="import-file" type="file" accept=".vcf,.csv,text/vcard,text/csv" hidden>
       ${importedContacts.length ? `<p class="fine">${importedContacts.length} contact${importedContacts.length === 1 ? "" : "s"} ready to add.</p>${importRows}` : ""}
-      ${importSkipped ? `<p class="fine">${importSkipped} row${importSkipped === 1 ? "" : "s"} skipped — no email address on them, and the server needs an email to send the request.</p>` : ""}
+      ${importSkipped ? `<p class="fine">${importSkipped} row${importSkipped === 1 ? "" : "s"} skipped — no email address on them, and an email address is needed to send the request.</p>` : ""}
     </div>
   </div>`;
 }
@@ -2292,7 +2078,7 @@ function renderMessagesSection(): string {
           <button class="btn primary" type="submit">Review text</button>
           <p class="fine">Only approved contacts are listed. Nothing sends until you review it and tap Send text.</p>
         </form>`
-    : `<p class="fine">No approved contacts with a phone number yet — add one in Contacts below, and once they approve, they'll show up here.</p>`;
+    : `<p class="fine">No approved contacts with a phone number yet — add one in Contacts, and once they approve, they'll show up here.</p>`;
 
   return `<div class="card" id="messages">
     <h3>Messages</h3>
@@ -2317,7 +2103,7 @@ function renderCalendarSection(): string {
       <p>${esc(st.message || "Calendar isn't connected yet.")}</p>
       ${st.googleConfigured === false
         ? ""
-        : `<p class="fine">Tap <b>Connect Google</b> above. One sign-in covers both Calendar and Drive.</p>`}
+        : `<p class="fine">Connect Google in Connections. One sign-in covers both Calendar and Drive.</p>`}
     </div>`;
   }
   const events = (state?.calendarEvents || []) as any[];
@@ -2380,14 +2166,14 @@ function renderDriveSection(): string {
       <p>${esc(st.message || "Drive isn't connected yet.")}</p>
       ${st.googleConfigured === false
         ? ""
-        : `<p class="fine">Tap <b>Connect Google</b> above. One sign-in covers both.</p>`}
+        : `<p class="fine">Connect Google in Connections. One sign-in covers both.</p>`}
     </div>`;
   }
   const files = (state?.driveFiles || []) as any[];
   const fileRows = files.length
     ? files
         .map(
-          (f: any) => `<div class="inbox-msg"><button class="drive-file" data-action="drive-open" data-id="${esc(String(f.id))}"><span class="inbox-subject">${esc(f.name || "(no name)")}</span><span class="inbox-meta">${esc(f.mimeType || "")} · ${esc(fmtDateOnly(f.modifiedTime || ""))}</span></button></div>`,
+          (f: any) => `<div class="inbox-msg"><button class="drive-file" data-action="drive-open" data-id="${esc(String(f.id))}"><span class="inbox-subject">${esc(f.name || "(no name)")}</span><span class="inbox-meta">${esc(fmtDateOnly(f.modifiedTime || ""))}</span></button></div>`,
         )
         .join("")
     : `<p class="fine">No files found${driveQuery ? ` for “${esc(driveQuery)}”` : ""}.</p>`;
@@ -2417,11 +2203,11 @@ function renderMessenger(): string {
   const s = messengerStatusData as any;
   const threads = (messengerThreadsData || []) as any[];
   const pages = (messengerPagesData || []) as any[];
-  const personal = `<p class="fine">Personal Messenger can't be connected — Meta offers messaging for Facebook Pages only, so paste a personal thread into chat and your Supernova will read it there.</p>`;
+  const personal = `<p class="fine">Personal Messenger can't be connected here. Paste a personal thread into chat and your Face will read it there.</p>`;
   const connectForm = `<form id="page-connect-form" class="page-connect-form">
         <h4>Connect your Facebook Page</h4>
-        <p class="fine">Paste a Page access token from Meta's developer console — it is tested before it is stored, kept on the server like your Gmail sign-in, and never shown back.</p>
-        <input name="token" type="password" placeholder="Page access token" required autocomplete="off">
+        <p class="fine">Meta asks for a long code for your Page — a Page access token, from Meta's developer pages. Paste it here; it is tested before it is stored, kept with your account like your Gmail sign-in, and never shown back.</p>
+        <input name="token" type="password" placeholder="That code" aria-label="That code" required autocomplete="off">
         <button class="btn primary" type="submit">Connect this Page</button>
         <p class="fine">Connecting here lets you read Page threads and reply from the app.</p>
       </form>`;
@@ -2441,7 +2227,7 @@ function renderMessenger(): string {
     ),
     ...(s.configured
       ? [`<span class="page-chip${messengerSelectedPageId === null ? " selected" : ""}">
-        <button class="page-chip-btn" data-action="page-select" data-id="">Server Page</button>
+        <button class="page-chip-btn" data-action="page-select" data-id="">Your Page</button>
       </span>`]
       : []),
   ].join("");
@@ -2470,7 +2256,7 @@ function renderMessenger(): string {
       <form class="msg-send-form" data-id="${esc(messengerOpenId)}">
         <h4>Reply as the Page</h4>
         <textarea name="text" rows="3" placeholder="Write the reply…" required maxlength="2000"></textarea>
-        <p class="fine">Draft it here, then tap send — nothing goes out until you do. Meta only lets a Page reply inside the 24-hour window.</p>
+        <p class="fine">Draft it here, then tap send — nothing goes out until you do. Facebook only lets a Page reply inside the 24-hour window.</p>
         <button class="btn primary" type="submit">Send reply</button>
       </form>`;
     }
@@ -2495,7 +2281,7 @@ function openDriveDocument(opener: HTMLElement | null) {
     openCard(
       cardShell(
         name,
-        `<div class="doc-head"><p class="doc-meta">${esc(read.file?.mimeType || "Document")}</p><h2 class="card-title">${esc(name)}</h2></div><pre class="drive-content">${esc(read.content || "")}</pre>${read.truncated ? `<p class="fine">Showing the first 100,000 characters — the file is longer than that.</p>` : ""}`,
+        `<div class="doc-head"><p class="doc-meta">Document</p><h2 class="card-title">${esc(name)}</h2></div><pre class="drive-content">${esc(read.content || "")}</pre>${read.truncated ? `<p class="fine">Showing the beginning — the file is longer than that.</p>` : ""}`,
       ),
       opener,
     );
@@ -2656,7 +2442,7 @@ function emailCard(acct: any, provider: "gmail" | "outlook" | "imap"): string {
   // that provider's own webmail when there is one.
   const providerName =
     provider === "imap"
-      ? String(acct.providerName || "IMAP")
+      ? String(acct.providerName || "Other mail")
       : provider === "outlook"
         ? "Outlook"
         : "Gmail";
@@ -2751,7 +2537,7 @@ async function openEmailMessage(
 // disconnect, from its card below, because its app-specific password
 // must be removable here. The Facebook Page disconnects from its chip
 // in the Messenger section, the one place that control lives.
-function renderConnections(): string {
+function renderConnections(mode: "google" | "more" = "google"): string {
   const accounts = (state?.inboxAccounts || []) as any[];
   const outlookAccounts = (state?.outlookAccounts || []) as any[];
   const googleConfigured = state?.googleConfigured;
@@ -2791,7 +2577,7 @@ function renderConnections(): string {
   const googleControl = googleChecking
     ? ""
     : !googleConfigured
-      ? `<p class="fine">Google sign-in isn't set up on this server yet — it needs a Google OAuth client.</p>`
+      ? `<p class="fine">Google sign-in isn't available yet.</p>`
       : brokenGmail.length
         ? `<div class="row">${brokenGmail
             .map(
@@ -2817,7 +2603,7 @@ function renderConnections(): string {
   const outlookControl = outlookChecking
     ? ""
     : !microsoftConfigured
-      ? `<p class="fine">Outlook sign-in isn't set up on this server yet — it needs a Microsoft OAuth client.</p>`
+      ? `<p class="fine">Outlook sign-in isn't available yet.</p>`
       : outlookOn
         ? `<p><span class="owned-badge">Outlook connected</span></p><div class="row"><a class="btn" href="/api/oauth/microsoft/start?accountId=${encodeURIComponent(getAccountId())}&label=${nextOutlookLabel()}">Add another Outlook account</a></div>`
         : `<div class="row"><a class="btn primary" href="/api/oauth/microsoft/start?accountId=${encodeURIComponent(getAccountId())}&label=${nextOutlookLabel()}">Connect Outlook</a></div>`;
@@ -2842,7 +2628,7 @@ function renderConnections(): string {
       : [
           { id: "yahoo", name: "Yahoo Mail" },
           { id: "apple", name: "Apple Mail (iCloud)" },
-          { id: "other", name: "Other IMAP account" },
+          { id: "other", name: "Other mailbox" },
         ]
   )
     .map((p: any) => `<option value="${esc(String(p.id))}">${esc(String(p.name))}</option>`)
@@ -2851,10 +2637,10 @@ function renderConnections(): string {
       <select name="provider" id="imap-provider-select" aria-label="Mail provider">${imapProviderOptions}</select>
       <input name="email" type="email" inputmode="email" autocapitalize="off" autocomplete="email" placeholder="Email address" required aria-label="Email address">
       <input name="password" type="password" placeholder="App-specific password" required autocomplete="off" aria-label="App-specific password">
-      <input name="host" type="text" id="imap-custom-host" placeholder="Mail server, e.g. imap.example.com" aria-label="Mail server (other providers only)" hidden>
+      <input name="host" type="text" id="imap-custom-host" placeholder="e.g. imap.example.com" aria-label="Your mail provider's address (other providers only)" hidden>
       <button class="btn primary" type="submit">Connect mailbox</button>
     </form>
-    <p class="fine">Yahoo and Apple Mail need an app-specific password from the provider's settings — tested before it is stored, never shown back, and IMAP drafts are sent from the mail app.</p>
+    <p class="fine">For mailboxes that use IMAP. Yahoo and Apple Mail ask for a special password made for apps — they call it an app-specific password, and it lives in their settings. It is tested before it is stored and never shown back. Drafts for these mailboxes are sent from your mail app.</p>
     ${imapConnectMsg ? `<p class="${imapConnectOk ? "inbox-connected" : "chat-error"}">${esc(imapConnectMsg)}</p>` : ""}`;
 
   // Facebook Page: connected from the Messenger form below, where the
@@ -2865,30 +2651,19 @@ function renderConnections(): string {
   const pageState = pageChecking
     ? `<p class="fine">Checking your Facebook Page…</p>`
     : pageOn
-      ? `<p class="fine">Connected — ${esc(pageName)}. Manage it below, in Messenger.</p>`
-      : `<p class="fine">Not connected — your business Facebook Page connects in the Messenger section below with a Page access token, since Meta offers messaging for Pages only.</p>`;
+      ? `<p class="fine">Connected — ${esc(pageName)}. Manage it in Messenger.</p>`
+      : `<p class="fine">Not connected — connect your business Facebook Page in Messenger.</p>`;
   const pageControl = pageChecking
     ? ""
     : pageOn
       ? `<p><span class="owned-badge">Facebook Page connected</span></p>`
       : `<div class="row"><button class="btn primary" data-action="goto-messenger">Connect a Facebook Page</button></div>`;
 
+  if (mode === "google") return `<div class="card" id="connections"><h2>Google</h2>${googleState}${googleControl}</div>`;
   return `<div class="card" id="connections">
-    <h2>Connections</h2>
-    <p class="fine">Every account Prism watches, and whether it's connected — the button on a row connects it.</p>
-    <h3>Google</h3>
-    ${googleState}
-    ${googleControl}
-    <h3>Outlook</h3>
-    ${outlookState}
-    ${outlookControl}
-    <h3>Other mail (Yahoo, Apple Mail, IMAP)</h3>
-    ${imapState}
-    ${imapControl}
-    <h3>Facebook Page</h3>
-    ${pageState}
-    ${pageControl}
-    <p class="fine">Google and Outlook connect from here, other mail connects above with an app-specific password, and texts and calls are set up on the server.</p>
+    <h3>Outlook</h3>${outlookState}${outlookControl}
+    <h3>Other mail (Yahoo, Apple Mail)</h3>${imapState}${imapControl}
+    <h3>Facebook Page</h3>${pageState}${pageControl}
   </div>`;
 }
 
@@ -2907,8 +2682,8 @@ function renderConnected(): string {
     inboxesLoading && !accounts.length && !outlookAccounts.length && !imapAccounts.length
       ? `<p class="fine">Checking your inbox…</p>`
       : googleConfigured || microsoftConfigured
-        ? `<p class="fine">No email accounts connected yet — tap Connect Google or Connect Outlook above, or connect a Yahoo, Apple Mail, or other IMAP mailbox below, to add one.</p>`
-        : `<p class="fine">No email accounts connected yet — connect a Yahoo, Apple Mail, or other IMAP mailbox above to add one.</p>`;
+        ? `<p class="fine">No email accounts connected yet. Go back to connect Google, or open More connections for Outlook and other mail.</p>`
+        : `<p class="fine">No email accounts connected yet. Open More connections for Yahoo, Apple Mail, or other mail.</p>`;
   const connectedBanner =
     justConnected === "gmail"
       ? `<p class="inbox-connected">Gmail connected — your inbox is below.</p>`
@@ -2932,32 +2707,24 @@ function renderConnected(): string {
   const connectErrorHtml = connectError
     ? `<p class="chat-error">${esc(connectError)} ${connectRetry}</p>`
     : "";
-  return `
-  <section>
-    <h1 class="page-title">Connected</h1>
-    <p class="page-lede">Your email, messages, calendar, and Drive.</p>
-    ${renderConnections()}
-    <div class="switchboard-strip"><img src="/brand/switchboard.jpg" alt="" loading="lazy" decoding="async"><p><b>On Switchboard</b> — every Launch in the Lab, one board.</p></div>
-    <div class="inbox-jump" aria-label="Jump to a section">
-      <a href="#messages">Messages</a>
-      <a href="#contacts">Contacts</a>
-      <a href="#calendar">Calendar</a>
-      <a href="#drive">Drive</a>
-      <a href="#messenger">Messenger</a>
-      <a href="#gmail-accounts">Email</a>
-    </div>
-    ${renderMessagesSection()}
-    ${renderSwitchboardContacts()}
-    ${renderCalendarSection()}
-    ${renderDriveSection()}
-    ${renderMessenger()}
-    ${state?.inboxError ? `<p class="chat-error">${esc(state.inboxError)}</p>` : ""}
-    <h2 class="section-title" id="gmail-accounts">Email</h2>
-    ${connectedBanner}
-    ${connectErrorHtml}
-    <div class="inbox-grid">${cards}</div>
-    ${accounts.length || outlookAccounts.length || imapAccounts.length ? "" : emailEmpty}
-  </section>`;
+  const email = `${state?.inboxError ? `<p class="chat-error">${esc(state.inboxError)}</p>` : ""}${connectedBanner}${connectErrorHtml}<div class="inbox-grid">${cards}</div>${accounts.length || outlookAccounts.length || imapAccounts.length ? "" : emailEmpty}`;
+  if (connectionView === "email") return smallScreen("Email", "connection-back", email);
+  if (connectionView === "messages") return smallScreen("Messages", "connection-back", renderMessagesSection() || `<p class="fine">Texts and calls are not set up for this account yet.</p>`);
+  if (connectionView === "contacts") return smallScreen("Contacts", "connection-back", `<div class="switchboard-strip"><img src="/brand/switchboard.jpg" alt="" loading="lazy" decoding="async"><p><b>On Switchboard</b> — every Launch in the Lab, one board.</p></div>${renderSwitchboardContacts()}`);
+  if (connectionView === "calendar") return smallScreen("Calendar", "connection-back", renderCalendarSection());
+  if (connectionView === "drive") return smallScreen("Drive", "connection-back", renderDriveSection());
+  if (connectionView === "messenger") return smallScreen("Messenger", "connection-back", renderMessenger());
+  if (connectionView === "more") return smallScreen("More connections", "connection-back", renderConnections("more"));
+  return smallScreen("Connections", "you-back", `${connectedBanner}${connectErrorHtml}${renderConnections("google")}
+    <div class="plain-list">
+      ${rowButton("connection-open", "email", "Email")}
+      ${rowButton("connection-open", "messages", "Messages")}
+      ${rowButton("connection-open", "contacts", "Contacts")}
+      ${rowButton("connection-open", "calendar", "Calendar")}
+      ${rowButton("connection-open", "drive", "Drive")}
+      ${rowButton("connection-open", "messenger", "Messenger")}
+      ${rowButton("connection-open", "more", "More connections", "Outlook, other mail, Facebook Page")}
+    </div>`);
 }
 
 // ---------- About you ----------
@@ -3020,7 +2787,7 @@ function renderMemoryImport(): string {
   const rows = memoryImportsData
     .map(
       (m: any) => `<div class="inbox-msg"><p class="inbox-subject">${esc(m.title || "Imported memory")}</p>
-        <p class="inbox-meta">${esc(m.source || "file")} · ${Number(m.chars || 0).toLocaleString()} characters · ${esc(fmtDateOnly(m.importedAt || ""))}</p>
+        <p class="inbox-meta">${esc(m.source || "file")} · ${esc(fmtDateOnly(m.importedAt || ""))}</p>
         <button class="btn small" data-action="memory-delete" data-id="${esc(String(m.id))}">Delete</button></div>`,
     )
     .join("");
@@ -3037,7 +2804,7 @@ function renderMemoryImport(): string {
   const err = memoryParseError ? `<p class="chat-error">${esc(memoryParseError)}</p>` : "";
   return `<div class="card" id="memory-import"><h3>Memory from another AI</h3>
     <p class="fine">Bring what you already told another assistant, so you do not start over — pick a file from your phone; it is read on this device only, and only what you tap Import is sent.</p>
-    <p class="fine">Accepted: a ChatGPT export (.json), a Claude export (.json), a plain list of messages (.json), or notes as Markdown or text (.md, .txt).</p>
+    <p class="fine">Accepted: a ChatGPT or Claude export, or notes as text (.json, .md, .txt).</p>
     <div class="import-box">
       <label class="btn" for="memory-file">Choose a memory file</label>
       <input id="memory-file" type="file" accept=".json,.md,.txt,application/json,text/markdown,text/plain" hidden>
@@ -3063,7 +2830,7 @@ function renderFacts(): string {
     )
     .join("");
   return `<div class="card" id="memory-facts"><h3>What Prism remembers</h3>
-    <p class="fine">Facts you asked Prism to remember — your Photons and Atoms read them, and every one is yours to delete. ${factsData.length} of 200.</p>
+    <p class="fine">Facts you asked Prism to remember — your Faces read them, and every one is yours to delete. ${factsData.length} of 200.</p>
     ${rows || `<p class="fine">Nothing remembered yet. Say "remember that…" in a chat, or add a fact here.</p>`}
     <form id="fact-form" class="row">
       <input name="text" type="text" maxlength="280" placeholder="A fact to remember…" aria-label="A fact to remember">
@@ -3112,7 +2879,7 @@ function renderInvites(): string {
       </label>
       <button class="btn primary" type="submit">Send invite</button>
     </form>
-    <p class="fine">Invites go out from your connected Gmail — connect one in Connected if you have not yet.</p>
+    <p class="fine">Invites go out from your connected Gmail — connect one in Connections if you have not yet.</p>
     ${sentRows ? `<h4>Invited</h4>${sentRows}` : ""}
     ${referralRows ? `<h4>Joined from your invites</h4>${referralRows}` : ""}
     <p class="fine">Referral credit: $${(balance / 100).toFixed(2)}${balance > 0 ? " — earned from the referrals above." : " — none yet."}</p>
@@ -3134,7 +2901,7 @@ function renderAccountData(): string {
     </div>`
     : `<div class="row"><button class="btn" data-action="account-delete-arm">Delete my account</button></div>`;
   return `<div class="card" id="your-data"><h2>Your data</h2>
-    <p class="fine">Download everything Prism holds for your account — chats, memory, contacts, purchases — as one file. Tokens and passwords are never in it.</p>
+    <p class="fine">Download everything Prism holds for your account — chats, memory, contacts, purchases — as one file. Passwords and private connection details are never in it.</p>
     <div class="row"><a class="btn" href="${esc(api.accountExportUrl())}" download>Download my data</a></div>
     <p class="fine">Deleting your account removes everything — chats, memory, connections, purchases — and revokes your Google sign-in. There is no undo.</p>
     ${deleteBlock}
@@ -3192,223 +2959,72 @@ function perkBanner(): string {
   </div>`;
 }
 
-function productCard(p: (typeof PRODUCTS)[number]): string {
-  const v = storeVariant === "personal" ? p.personal : p.business;
-  const owned = state?.freeCode === true || (state?.ownedProducts || []).includes(p.slug);
-  return `<div class="card product-card">
-    <h3>${esc(p.name)}</h3>
-    <p class="kind">${esc(p.kind)}</p>
-    <p>${esc(p.description)}</p>
-    <p class="price">${esc(v.price)} <span class="fine">(${esc(v.total)} at checkout)</span></p>
-    <div class="row card-row">
-      ${buyButton(buyUrl(v.url, p.slug + "-" + storeVariant), v.total, owned)}
-      <button class="btn small more-info" data-action="product-info" data-slug="${esc(p.slug)}">More info</button>
-    </div>
-  </div>`;
+function perkReadyLine(): string {
+  const perk = (state as any)?.perk;
+  if (!perk || !perk.active) return "";
+  return `<p class="fine">Your welcome offer is ready — already filled in at checkout, good until ${esc(fmtDateOnly(perk.expiresAt))}.</p>`;
 }
 
-// One kind (Spark or Plug), grouped by its categories. Categories with no
-// products of that kind are skipped.
+function productCard(p: (typeof PRODUCTS)[number]): string {
+  const owned = ownsProduct(p.slug);
+  return `<button class="shelf-tile" data-action="product-info" data-slug="${esc(p.slug)}"><img src="/brand/gem.jpg" alt="" loading="lazy"><span><b>${esc(p.name)}</b><small>${esc(productDescription(p))}${owned ? " · Yours" : ""}</small></span><span>›</span></button>`;
+}
 function kindGroups(kind: "Spark" | "Plug"): string {
   return CATEGORIES.map((cat) => {
     const items = PRODUCTS.filter((p) => p.category === cat && p.kind === kind);
-    if (!items.length) return "";
-    return `<h3 class="cat-title">${esc(cat)}</h3><div class="product-grid">${items
-      .map((p) => productCard(p))
-      .join("")}</div>`;
+    return items.length ? `<h3 class="cat-title">${esc(cat)}</h3><div class="plain-list">${items.map(productCard).join("")}</div>` : "";
   }).join("");
 }
 
 // The 14-day money-back seal (Atomic Showroom design, Nov 28, 2026):
 // the promise the pricing explainer already makes in plain words,
 // struck as a seal strip and set where a buyer hesitates — under the
-// tier rows, and under each machine. The Starburst is the seal, as
+// tier rows and the gallery. The Starburst is the seal, as
 // everywhere else in the house.
 function sealStripHtml(line: string): string {
   return `<div class="seal-strip"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><div><div class="seal-line1">14-day money-back promise</div><div class="seal-line2">${line}</div></div></div>`;
 }
 
 function renderStore(): string {
-  const ownedProducts: string[] = state?.ownedProducts || [];
-  const ownedSupernovas: string[] = state?.ownedSupernovas || [];
-  const ownedNovas: string[] = state?.ownedNovas || [];
-  const allOwned = state?.freeCode === true;
-  const variant = storeVariant;
-  const photonCards = PHOTONS.map((p) => {
-    const owned = allOwned || ownedSupernovas.includes(p.name);
-    return `<div class="card product-card photon-store">
-      <button class="portrait-btn" data-action="photon-info" data-photon="${esc(p.name)}" aria-label="More about ${esc(superLabel(p))}">${portraitHtml(p.name, 220)}</button>
-      <h3 class="photon-name">${esc(superLabel(p))}</h3>
-      <p>${esc(p.tagline)}</p>
-      <p class="fine">${esc(p.focus)} And so much more.</p>
-      <p class="price">$499.00 <span class="fine">($514.00 at checkout)</span></p>
-      ${buyButton(buyUrl(SUPERNOVA.url, "Supernova-" + p.name), "$514.00", owned)}
-    </div>`;
-  });
-
-  const sparkCount = PRODUCTS.filter((p) => p.kind === "Spark").length;
-  const plugCount = PRODUCTS.filter((p) => p.kind === "Plug").length;
-  // Start My Day is built and priced, but its two Stripe payment links
-  // are not created yet, so the catalog generator skips it and it is not
-  // in PRODUCTS. Until the links land it shows here as a coming-soon
-  // card, with its price and an honest note instead of a Buy button.
-  // The moment the links exist and the catalog is regenerated, this card
-  // disappears and the standard product card takes its place.
-  const startMyDayListed = PRODUCTS.some((p) => p.slug === "start-my-day");
-  const plugShown = plugCount + (startMyDayListed ? 0 : 1);
-  const startMyDaySoon = startMyDayListed
-    ? ""
-    : `<h3 class="cat-title">Everyday Life</h3><div class="product-grid"><div class="card product-card">
-        <h3>Start My Day</h3>
-        <p class="kind">Plug</p>
-        <p>A morning briefing that walks your day top to bottom, one item at a time — confirm each item and it gets done, moved, or cleared.</p>
-        <p class="price">${storeVariant === "personal" ? "$39.00" : "$59.00"} <span class="fine">(${storeVariant === "personal" ? "$40.17" : "$60.77"} at checkout)</span></p>
-        <p class="fine">Checkout links are being set up — there is no Buy button until its two Stripe links exist.</p>
-      </div></div>`;
-
-  // The Store shows one side at a time. The side comes from the
-  // first-open chooser (switch it on the Chat front, at the top of
-  // the Store, or in You) — the Sparks & Plugs Personal/Business
-  // toggle below only changes those prices, it never changes which
-  // sections show.
-  const isPersonal = sideOrDefault() === "personal";
-  const atomCards = ATOMS.map((a) => {
-    const owned = allOwned || ownedNovas.includes(a.name);
-    return `<div class="card product-card photon-store">
-      <button class="portrait-btn" data-action="atom-info" data-atom="${esc(a.name)}" aria-label="More about ${esc(novaLabel(a))}">${atomPortraitHtml(a.name, 220)}</button>
-      <h3 class="photon-name">${esc(novaLabel(a))}</h3>
-      <p>${esc(a.tagline)}</p>
-      <p class="fine">${esc(a.focus)} And so much more.</p>
-      <p class="price">$79.00 <span class="fine">($81.37 at checkout)</span></p>
-      ${buyButton(buyUrl(NOVA.url, "Nova-" + a.name), "$81.37", owned)}
-    </div>`;
-  });
-  const supernovaRow = `    <div class="poster-row" id="store-supernova"><button class="poster-btn" data-action="tier-info" data-tier="supernova" aria-label="More about Supernova"><img src="/brand/poster-supernova.jpg" alt="Supernova poster loading="lazy" decoding="async", the whole front office"></button><div class="pr-txt"><b>Supernova</b><span class="desc">${esc(TIER_COPY.supernova.body)}</span><span class="price">$499.00</span><span class="at">$514.00 at checkout</span>${buyButton(buyUrl(SUPERNOVA.url, "supernova"), "$514.00", allOwned || ownedProducts.includes("supernova"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
-        <a class="btn small" href="${esc(buyUrl(SUPERNOVA.monthly.url, "supernova-monthly"))}" target="_blank" rel="noopener">$49/mo</a>
-        <a class="btn small" href="${esc(buyUrl(SUPERNOVA.twoYear.url, "supernova-two-year"))}" target="_blank" rel="noopener">$39/mo · 2-year</a>
-        <a class="btn small" href="${esc(buyUrl(SUPERNOVA.annual.url, "supernova-annual"))}" target="_blank" rel="noopener">$539/yr</a>
-      </div></div></div>`;
-  const satelliteRow = `    <div class="poster-row" id="store-satellite"><button class="poster-btn" data-action="tier-info" data-tier="satellite" aria-label="More about Satellite"><img src="/brand/poster-satellite.jpg" alt="Satellite poster loading="lazy" decoding="async", one Brain, one Face, one job duty"></button><div class="pr-txt"><b>Satellite</b><span class="desc">${esc(TIER_COPY.satellite.body)}</span><span class="price">$99.00</span><span class="at">$101.97 at checkout</span>${buyButton(buyUrl(SATELLITE.url, "satellite"), "$101.97", allOwned || ownedProducts.includes("satellite"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
-        <a class="btn small" href="${esc(buyUrl(SATELLITE.monthly.url, "satellite-monthly"))}" target="_blank" rel="noopener">$33/mo</a>
-        <a class="btn small" href="${esc(buyUrl(SATELLITE.twoYear.url, "satellite-two-year"))}" target="_blank" rel="noopener">$26/mo · 2-year</a>
-        <a class="btn small" href="${esc(buyUrl(SATELLITE.annual.url, "satellite-annual"))}" target="_blank" rel="noopener">$363/yr</a>
-      </div></div></div>`;
-  const novaRow = `    <div class="poster-row" id="store-nova"><img src="/brand/starburst.jpg" alt="Nova, the helper loading="lazy" decoding="async" for your own day"><div class="pr-txt"><b>Nova</b><span class="desc">Nova is the helper for your own day, not a business — new mail that needs you comes to your chat with replies drafted in your words, alongside your calendar, reminders, a morning briefing, and gentle check-ins.</span><span class="desc">What Nova opens:</span><ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul><span class="price">$79.00</span><span class="at">$81.37 at checkout</span>${buyButton(buyUrl(NOVA.url, "nova-personal"), "$81.37", allOwned || ownedProducts.includes("nova"))}<p class="fine">Or pay monthly:</p><div class="row monthly-row">
-        <a class="btn small" href="${esc(buyUrl(NOVA.monthly.url, "nova-monthly"))}" target="_blank" rel="noopener">$10/mo</a><span class="fine">$10.00/month ($10.30 at checkout)</span>
-      </div><p class="fine">The business set stays locked on Nova alone — it opens with a business Launch, Supernova or Satellite, on the Business side.</p></div></div>`;
-  const personalUpkeepCard = `    <div class="card upkeep-card" id="store-personal-upkeep"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><div><h2>Personal Upkeep</h2><p>The care that keeps your personal helper working well — updates as they come out, and help first when you need it; only if you want it — $9 a month.</p><p class="price">$9.00/month <span class="fine">($9.27 at checkout)</span></p><div class="row">${buyButton(buyUrl(PERSONAL_UPKEEP.url, "personal-upkeep"), "$9.27", allOwned || ownedProducts.includes("personal-upkeep"))}</div></div></div>`;
-  const photonItems = PHOTONS.map((p, i) => ({
-    code: machineCode(i),
-    name: p.name,
-    openName: p.name,
-    role: p.tagline,
-    price: "$499 one-time",
-    pack: `<button class="machine-pack-btn" data-action="machine-goto" data-machine="store-supernovas" data-index="${i}" aria-label="Show ${esc(p.name)}">${portraitHtml(p.name, 84)}<span class="pack-name">${esc(p.name)}</span></button>`,
-    bay: photonCards[i],
-  }));
-  const atomItems = ATOMS.map((a, i) => ({
-    code: machineCode(i),
-    name: a.name,
-    openName: a.name,
-    role: a.tagline,
-    price: "$79 · or $10/mo",
-    pack: `<button class="machine-pack-btn" data-action="machine-goto" data-machine="store-novas" data-index="${i}" aria-label="Show ${esc(a.name)}">${atomPortraitHtml(a.name, 84)}<span class="pack-name">${esc(a.name)}</span></button>`,
-    bay: atomCards[i],
-  }));
-  const photonsGroup = `    <div class="store-group${storeOpen.supernovas ? " open" : ""}" id="store-supernovas">
-      <button type="button" class="group-head" data-action="group-toggle" data-group="supernovas" aria-expanded="${storeOpen.supernovas}" aria-controls="store-supernovas-body"><span class="summary-title">Meet the Supernovas</span><span class="fine">12 Supernovas</span></button>
-      <div class="collapse" id="store-supernovas-body"><div class="collapse-inner">
-      <p class="page-lede">Each of the twelve is a Supernova on its own — spin the drum to the one you want, then press DISPENSE and it drops into the tray below, ready to buy.</p>
-      ${machineHtml("store-supernovas", { title: "SUPERNOVAS", priceLine: "$499 one-time", listLabel: "See all 12 Supernovas", dispenseAction: "machine-dispense", kind: "photon", items: photonItems })}
-      ${sealStripHtml("Dispense her, live with her a fortnight — if she isn't for you, we refund you in full.")}
-      </div></div>
-    </div>`;
-  const atomsGroup = `<div class="store-group${storeOpen.novas ? " open" : ""}" id="store-novas">
-      <button type="button" class="group-head" data-action="group-toggle" data-group="novas" aria-expanded="${storeOpen.novas}" aria-controls="store-novas-body"><span class="summary-title">Meet the Novas</span><span class="fine">12 Novas</span></button>
-      <div class="collapse" id="store-novas-body"><div class="collapse-inner">
-      <p class="page-lede">Each of the twelve is a Nova on its own — spin the drum to the one you want, then press DISPENSE and it drops into the tray below, ready to buy.</p>
-      ${machineHtml("store-novas", { title: "NOVAS", priceLine: "$79 outright · or $10/month", listLabel: "See all 12 Novas", dispenseAction: "machine-dispense", kind: "atom", items: atomItems })}
-      ${sealStripHtml("Dispense her, live with her a fortnight — if she isn't for you, we refund you in full.")}
-      </div></div>
-    </div>`;
-  const upkeepCard = `    <div class="card upkeep-card" id="store-upkeep"><button class="poster-btn upkeep-poster-btn" data-action="tier-info" data-tier="upkeep" aria-label="More about Upkeep"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"></button><div><h2>Upkeep</h2><p>${esc(UPKEEP_COPY.body)}</p><p class="price">$29.00/month <span class="fine">($29.87 at checkout)</span></p><div class="row">${buyButton(buyUrl(UPKEEP.url, "upkeep"), "$29.87", state?.upkeep === true)}<button class="btn small more-info" data-action="tier-info" data-tier="upkeep">More info</button></div></div></div>`;
-  return `
-  <section>
-    <div class="store-side-switch" role="group" aria-label="Business or Personal">
-      <button class="btn${isPersonal ? "" : " primary"}" data-action="side-pick" data-side="business" aria-pressed="${isPersonal ? "false" : "true"}">Business</button>
-      <button class="btn${isPersonal ? " primary" : ""}" data-action="side-pick" data-side="personal" aria-pressed="${isPersonal ? "true" : "false"}">Personal</button>
-    </div>
-    <div class="store-head"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><div><h1 class="page-title">Store</h1><p>${isPersonal ? "A Nova is the helper for your own day" : "A Launch is the helper you talk with in this app"} — pick the one that fits your day, then how you want to pay; the prices sit further down, after a plain explanation of how it all works.</p></div></div>
-    ${perkBanner()}
-    ${stripeStatusData
-      ? `<p class="fine stripe-line">${stripeStatusData.configured ? "Automatic unlocks are on — a purchase unlocks as soon as Stripe confirms the payment." : "Automatic unlocks are off — purchases still unlock by code (redeem one below) until the Stripe webhook is set up."}</p>`
-      : `<p class="fine">Checking automatic unlocks…</p>`}
-    <div class="chrome-thin"></div>
-
-    <div class="store-group pricing-explainer${storeOpen.pricing ? " open" : ""}" id="store-pricing">
-      <button type="button" class="group-head" data-action="group-toggle" data-group="pricing" aria-expanded="${storeOpen.pricing}" aria-controls="store-pricing-body"><span class="summary-title">Understand our pricing</span><span class="fine">in plain words</span></button>
-      <div class="collapse" id="store-pricing-body"><div class="collapse-inner"><div class="pricing-body">
-        <p><b>First, what are these things?</b> A Launch is what gives this app someone to talk to. With no Launch, there is no one to talk to. A Launch comes in two kinds: a Supernova for a business, or a Nova for your own day. Each one has its own way of helping, like reading your messages with you, checking your calendar, or drafting notes in your words.</p>
-        <p><b>A Spark</b> is one button for one job. You press it, it does that one job, and you can press it again as often as you like. It never runs out and it never dies. <b>A Plug</b> is the same idea, except you do not press anything. It runs on its own, in the background, and does its job without being asked.</p>
-        <p><b>A Supernova</b> is the full helper. It is the whole front office in one: messages, calendar, paperwork, and anything else that comes up, and it learns how you like things done. <b>A Satellite</b> is a smaller version of the same thing, for one job at a time, with one way of talking and one way of looking. <b>Nova</b> is the helper for your own day, not a business: one inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins. The business set — inbox, calendar and files worked in chat, Switchboard email to approved contacts, proactive checks and reminders, more than one account, and a helper who knows your business — stays locked on Nova alone, and opens with a Supernova or a Satellite.</p>
-        <p><b>Upkeep</b> is the care that keeps your helper working well: unlimited chats, updates as they come out, help first when you need it, and talking out loud instead of typing. Upkeep is never required. Every purchase already includes 300 chats a month, free forever, with no monthly payment needed.</p>
-        <p><b>How paying works.</b> Some things you pay for once, and then they are yours forever. That is how Sparks, Plugs, Supernova, and Satellite work when you buy them outright. Or you can pay month by month instead. Paying monthly costs less at the start, and if you stop paying, the live help pauses until you start again. What you already bought stays on your phone, nothing is deleted and nothing is chased. Paying for two years at a time costs less each month, because you are committing for longer. Paying for a whole year at once costs the same as 11 months, so the 12th month is free.</p>
-        <p><b>Why does it cost what it does?</b> Each helper is written out, line by line, for the way you actually work, then tested until it works properly, and then kept working with updates. You are paying for that work, and for a helper that is built around your day, not a generic one.</p>
-        <p><b>The small print, in plain words.</b> When you pay, the card company adds a small fee of 3 percent, and the checkout page shows you the full total before you pay anything, so there are no surprises. Everything carries a 14-day money-back promise: if it isn't for you, say so within 14 days and we refund you in full. If you buy Upkeep with your first purchase, you get 15 percent off your purchases while Upkeep stays on.</p>
-        <p class="pricing-contact"><b>Questions? Please ask.</b> No question is too small, and you do not need to know anything about technology to ask it. Email us at <a href="mailto:prism5labscontact@gmail.com">prism5labscontact@gmail.com</a> or call <a href="tel:+19203937294">(920) 393-7294</a>. We will explain it in plain words, and help you pick what fits.</p>
-      </div></div></div>
-    </div>
-
-    <div class="store-jump" aria-label="Jump to a section">
-      ${isPersonal ? `<a href="#store-nova">Nova</a>
-      <a href="#store-novas">Novas</a>
-      <a href="#store-personal-upkeep">Personal Upkeep</a>` : `<a href="#store-supernova">Supernova</a>
-      <a href="#store-satellite">Satellite</a>
-      <a href="#store-supernovas">Supernovas</a>
-      <a href="#store-upkeep">Upkeep</a>`}
-      <a href="#store-sparks-plugs">Sparks &amp; Plugs</a>
-    </div>
-
-    <h2 class="section-title">${isPersonal ? "Nova" : "Launches"}</h2>
-    ${isPersonal ? novaRow : supernovaRow + satelliteRow}
-    ${sealStripHtml("On every Launch. If it isn't for you, say so within 14 days and we refund you — plain as that.")}
-    ${isPersonal ? personalUpkeepCard : ""}
-    ${isPersonal ? atomsGroup : photonsGroup}
-    ${isPersonal ? "" : upkeepCard}
-
-    <h2 class="section-title" id="store-sparks-plugs">Sparks &amp; Plugs</h2>
-    <p class="page-lede">One job each — a Spark runs when you push it, a Plug runs on its own.</p>
-    <div class="toggle" role="group" aria-label="Personal or Business">
-      <button class="toggle-btn ${variant === "personal" ? "active" : ""}" data-action="variant" data-variant="personal">Personal</button>
-      <button class="toggle-btn ${variant === "business" ? "active" : ""}" data-action="variant" data-variant="business">Business</button>
-    </div>
-    <div class="store-group${storeOpen.sparks ? " open" : ""}" id="store-sparks">
-      <button type="button" class="group-head" data-action="group-toggle" data-group="sparks" aria-expanded="${storeOpen.sparks}" aria-controls="store-sparks-body"><span class="summary-title">Sparks</span><span class="fine">${sparkCount} · one button, one job</span></button>
-      <div class="collapse" id="store-sparks-body"><div class="collapse-inner">
-      <p class="page-lede">${esc(TIER_COPY.spark.body)}</p>
-      <div class="addon-row featured"><div><b>Personality Builder</b><span>Spark · one button, one job</span><span class="pb-desc">The extra attribute that builds a personality for your interface — for a Spark or Plug that doesn't come with one.</span></div><div class="price">$19–$25</div><button class="btn small more-info" data-action="product-info" data-slug="personality-builder">More info</button></div>
+  const personal = sideOrDefault() === "personal";
+  const row = (tier: TierId, title: string, line: string) =>
+    `<button class="helper-row" ${tier === "upkeep" ? 'id="store-upkeep" ' : ""}data-action="tier-info" data-tier="${tier}"><img src="/brand/starburst.jpg" alt="" loading="lazy"><span><b>${title}</b><small>${line}${ownsTier(tier) ? " · Yours" : ""}</small></span><span>›</span></button>`;
+  // The shelf is built only when opened: the gallery itself carries
+  // the Faces, one quiet head, and nothing else to wade through.
+  const shelf = storeShelfOpen ? `<div class="store-shelf" id="store-shelf">
+      <div class="plain-list">${personal
+        ? row("nova", "Nova", "For your own day") + row("personal-upkeep", "Personal Upkeep", "Optional care")
+        : row("supernova", "Supernova", "The full helper") + row("satellite", "Satellite", "One job duty") + row("upkeep", "Upkeep", "Optional care")}</div>
+      <h2 class="section-title">Sparks</h2><p class="fine">One button, one job.</p>
+      <div class="plain-list"><button class="shelf-tile" data-action="product-info" data-slug="personality-builder"><img src="/brand/gem.jpg" alt="" loading="lazy"><span><b>Personality Builder</b><small>Gives a Spark or Plug a personality of its own.</small></span><span>›</span></button></div>
       ${kindGroups("Spark")}
-      </div></div>
-    </div>
-    <div class="store-group${storeOpen.plugs ? " open" : ""}" id="store-plugs">
-      <button type="button" class="group-head" data-action="group-toggle" data-group="plugs" aria-expanded="${storeOpen.plugs}" aria-controls="store-plugs-body"><span class="summary-title">Plugs</span><span class="fine">${plugShown} · runs on its own</span></button>
-      <div class="collapse" id="store-plugs-body"><div class="collapse-inner">
-      <p class="page-lede">${esc(TIER_COPY.plug.body)}</p>
+      <h2 class="section-title">Plugs</h2><p class="fine">One job, done on its own.</p>
       ${kindGroups("Plug")}
-      ${startMyDaySoon}
-      </div></div>
+    </div>` : "";
+  return `<section class="store-front">
+    <div class="store-side-switch" role="group" aria-label="Business or Personal">
+      <button class="btn${personal ? "" : " primary"}" data-action="side-pick" data-side="business" aria-pressed="${personal ? "false" : "true"}">Business</button>
+      <button class="btn${personal ? " primary" : ""}" data-action="side-pick" data-side="personal" aria-pressed="${personal ? "true" : "false"}">Personal</button>
     </div>
-    <div class="card" id="store-redeem">
-      <h2>Redeem a code</h2>
-      <p>Have a friends-and-family code? Enter it here and everything unlocks — this is the only place to redeem one.</p>
-      <form id="redeem-form" class="row">
-        <input id="redeem-input" type="text" inputmode="numeric" autocomplete="off" placeholder="10-digit code" aria-label="Redeem code">
-        <button class="btn primary" type="submit">Redeem</button>
-      </form>
-      <p id="redeem-msg" class="fine"></p>
+    <h1 class="page-title">Store</h1>
+    <p class="page-lede">${personal ? "Meet the Novas. Tap a face to know them." : "Meet the Supernovas. Tap a face to know them."}</p>
+    ${perkReadyLine()}
+    ${faceWall(false)}
+    ${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}
+    <div class="plain-list store-doors">
+      <button class="plain-row" data-action="store-shelf-toggle" aria-expanded="${storeShelfOpen}"><span>More helpers, Sparks &amp; Plugs<small>One job each, and the care plans</small></span><span aria-hidden="true">${storeShelfOpen ? "⌄" : "›"}</span></button>
     </div>
+    ${shelf}
+    <div class="plain-list"><button class="plain-row" data-action="pricing-open" data-kind="generic" data-id=""><span>Understand our pricing<small>In plain words, before any figure</small></span><span aria-hidden="true">›</span></button></div>
     <div class="store-foot">Questions about any price? Email <a href="mailto:prism5labscontact@gmail.com">prism5labscontact@gmail.com</a> or call <a href="tel:+19203937294">(920) 393-7294</a>.<br>Let us handle the noise so you can focus on what you want and need to do.<br>© 2026 Prism 5 Labs · Green Bay, Wisconsin</div>
   </section>`;
+}
+
+function redeemCard(): string {
+  return `<div class="card" id="store-redeem"><h2>Redeem a code</h2>
+    <p>Have a friends-and-family code? Enter it here and everything unlocks.</p>
+    <form id="redeem-form" class="row"><input id="redeem-input" type="text" inputmode="numeric" autocomplete="off" placeholder="10-digit code" aria-label="Redeem code"><button class="btn primary" type="submit">Redeem</button></form>
+    <p id="redeem-msg" class="fine"></p></div>`;
 }
 
 // ---------- Proactive checks, reminders, push (Step 3) ----------
@@ -3451,16 +3067,16 @@ function renderProactive(): string {
   }
   let pushHtml = "";
   if (!push.configured) {
-    pushHtml = `<p class="fine">Phone taps aren't set up on the server yet — checks and reminders still run without them.</p>`;
+    pushHtml = `<p class="fine">Phone taps aren't available yet — checks and reminders still work without them.</p>`;
   } else if (push.subscribed) {
     pushHtml = `<p><span class="owned-badge">Phone taps on</span> This device gets a tap when a check finds something new.</p><button class="btn small" data-action="push-toggle">Turn phone taps off</button>`;
   } else {
-    pushHtml = `<p class="fine">Phone taps are set up, but this device isn't subscribed yet.</p><button class="btn primary" data-action="push-toggle">Turn phone taps on</button>`;
+    pushHtml = `<p class="fine">Phone taps are set up, but this device isn't set up yet.</p><button class="btn primary" data-action="push-toggle">Turn phone taps on</button>`;
   }
   return `<div class="card">
     <h2>Checks &amp; reminders</h2>
-    <p class="fine">${s.running ? `Checking every ${s.intervalMinutes || 5} minutes while the server is awake.` : "The checker isn't running right now."} ${s.lastCheckAt ? `Last check: ${esc(fmtTime(s.lastCheckAt))}.` : "No check has run yet."} ${s.totalNewFound ? `${s.totalNewFound} new item(s) found so far.` : ""}</p>
-    <p class="fine">Watching Gmail${channels.texts ? " — texts and calendar too." : " — texts and calendar checks aren't built yet."}</p>
+    <p class="fine">${s.running ? `We check for anything new every ${s.intervalMinutes || 5} minutes.` : "Automatic checks are paused right now."} ${s.lastCheckAt ? `Last check: ${esc(fmtTime(s.lastCheckAt))}.` : "No check has run yet."}</p>
+    <p class="fine">Watching Gmail${channels.texts ? ", texts and calendar too." : "."}</p>
     <div class="row"><button class="btn primary" data-action="check-now" ${checkRunning ? "disabled" : ""}>${checkRunning ? "Checking…" : "Check now"}</button></div>
     ${checkHtml}
     <h3>Reminders</h3>
@@ -3534,11 +3150,11 @@ async function togglePush() {
     return;
   }
   if (!pushData.configured || !pushData.publicKey) {
-    toast("Phone taps aren't set up on the server yet.", "err");
+    toast("Phone taps aren't available yet.", "err");
     return;
   }
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    toast("This browser can't do phone taps.", "err");
+    toast("This phone can't do phone taps.", "err");
     return;
   }
   let permission: NotificationPermission = "default";
@@ -3548,7 +3164,7 @@ async function togglePush() {
     permission = "denied";
   }
   if (permission !== "granted") {
-    toast("Notifications weren't allowed — turn them on in the browser to get taps.", "err");
+    toast("Notifications weren't allowed — turn them on for this app to get taps.", "err");
     return;
   }
   try {
@@ -3567,10 +3183,10 @@ async function togglePush() {
       render();
       toast("Phone taps on — this device gets a tap when a check finds something new.");
     } else {
-      toast("That subscription didn't save. Try again.", "err");
+      toast("That didn't save. Try again.", "err");
     }
   } catch {
-    toast("That subscription didn't save. Try again.", "err");
+    toast("That didn't save. Try again.", "err");
   }
 }
 
@@ -3592,17 +3208,6 @@ async function loadYou() {
     if (inv && inv.ok) invitesData = inv;
   } finally {
     youLoading = false;
-  }
-}
-
-async function loadStripeStatus() {
-  if (stripeLoading) return;
-  stripeLoading = true;
-  try {
-    const r = await api.stripeStatus();
-    if (r && r.ok) stripeStatusData = r;
-  } finally {
-    stripeLoading = false;
   }
 }
 
@@ -3637,12 +3242,11 @@ function accountCard(): string {
     return `<div class="card">
       <h2>Your account</h2>
       <p>You are not signed in — your Supernovas, chats, and purchases live on this device only right now, and signing in with Google takes them to any device.</p>
-      <p class="fine">Signing in creates your account, and it comes with two things: a story for your first Supernova, and 15% off your first order for 10 days.</p>
+      <p class="fine">Signing in creates your account, and it comes with two things: a story for your first Supernova, and a welcome offer for 10 days.</p>
       <div class="row"><button class="btn primary" data-action="signin">Sign in with Google</button></div>
       <p class="fine">We see only your name and email — nothing else from your Google account is read or kept.</p>
     </div>`;
   }
-  const perk = (state as any)?.perk;
   const prismStory = (state as any)?.backstories?.Prism;
   return `<div class="card">
     <h2>Your account</h2>
@@ -3650,10 +3254,6 @@ function accountCard(): string {
     <p class="fine">Account since ${esc(fmtDateOnly(auth.since || ""))} — your Supernovas, chats, and purchases follow this account to any device.</p>
     <div class="row"><button class="btn" data-action="signout">Sign out</button></div>
   </div>
-  ${perk && perk.active ? `<div class="card perk-card">
-    <h2>Your welcome offer — 15% off your first order</h2>
-    <p>Your code is <b>${esc(perk.code)}</b>, good until ${esc(fmtDateOnly(perk.expiresAt))} — already filled in at checkout in the Store, one order only.</p>
-  </div>` : ""}
   ${prismStory ? `<div class="card">
     <h2>How Prism began</h2>
     <p>${esc(prismStory)}</p>
@@ -3677,24 +3277,8 @@ function readabilityCard(): string {
   </div>`;
 }
 
-// The opening-animation switch: the same on-this-device setting as
-// Reading, in the same place. On means the opening plays every
-// time the app opens; off means the app opens straight into Chat
-// (or wherever it was left) with no opening at all, until it is
-// turned back on here. Reduced motion still skips the opening on
-// its own, whatever this says.
-function openingCard(): string {
-  return `<div class="card">
-    <h2>Opening animation</h2>
-    <p class="fine">The opening that plays when the app opens — turn it off and the app opens straight in, every time.</p>
-    <div class="row">
-      <button class="btn${playOpening ? " primary" : ""}" data-action="opening-toggle" aria-pressed="${playOpening}">${playOpening ? "Opening animation: on" : "Opening animation: off"}</button>
-    </div>
-  </div>`;
-}
-
-// The interface-sounds switch: the same on-this-device setting as
-// Reading and Opening, in the same place. On means every tap, switch,
+// The app-sounds switch: the same on-this-device setting as
+// Reading, in the same place. On means every tap, switch,
 // and screen change plays its tiny sound; off means silence, except
 // the one blip that confirms flipping this very switch (so the switch
 // never feels dead). The sounds are synthesized in the app itself, so
@@ -3702,10 +3286,10 @@ function openingCard(): string {
 function soundsCard(): string {
   const on = soundsEnabled();
   return `<div class="card">
-    <h2>Interface sounds</h2>
+    <h2>App sounds</h2>
     <p class="fine">Tiny sounds for taps, switches, and screen changes — quiet on purpose, under everything else.</p>
     <div class="row">
-      <button class="btn${on ? " primary" : ""}" data-action="sound-toggle" aria-pressed="${on}">${on ? "Interface sounds: on" : "Interface sounds: off"}</button>
+      <button class="btn${on ? " primary" : ""}" data-action="sound-toggle" aria-pressed="${on}">${on ? "App sounds: on" : "App sounds: off"}</button>
     </div>
   </div>`;
 }
@@ -3717,9 +3301,8 @@ function soundsCard(): string {
 // live here, behind the account, and the Store does the selling.
 // The name form and the chat meter moved here from the Chat home, and
 // About you and Memory import moved here from Connected: everything
-// about you, in the one place about you. Upkeep itself — the $29/mo
-// subscription — lives only in the Store now, and redeeming a code
-// lives only there too.
+// about you, in the one place about you. Upkeep itself lives only in the Store now, and redeeming a code
+// lives here, under What you own.
 function nameCard(): string {
   const customName = state?.customName || "";
   return `<div class="card make-yours">
@@ -3759,14 +3342,14 @@ function novaCard(): string {
     <h2>Nova — for your own day</h2>
     <p><span class="owned-badge">Yours</span></p>
     <p class="fine">Your personal helper — it opens the personal set:</p>
-    <ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul>
+    <ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul>
     <h3>Gentle, by default</h3>
     <p class="fine">Check-ins and getting-started nudges are on from the start — turn either off here and it stays off.</p>
     <div class="row">
       <button class="btn${ns.checkIns ? " primary" : ""}" data-action="nova-checkins" aria-pressed="${ns.checkIns ? "true" : "false"}">${ns.checkIns ? "Check-ins: on" : "Check-ins: off"}</button>
       <button class="btn${ns.gettingStartedNudges ? " primary" : ""}" data-action="nova-nudges" aria-pressed="${ns.gettingStartedNudges ? "true" : "false"}">${ns.gettingStartedNudges ? "Getting-started nudges: on" : "Getting-started nudges: off"}</button>
     </div>
-    <p class="fine">Personal Upkeep: ${hasPersonalUpkeep ? "on — $9 a month, keeping your personal helper cared for." : "not on yet — $9 a month in the Store."}</p>
+    <p class="fine">Personal Upkeep: ${hasPersonalUpkeep ? "on — keeping your personal helper cared for." : "not on yet — it is in the Store."}</p>
   </div>`;
 }
 
@@ -3791,7 +3374,7 @@ function businessLockedCard(): string {
   return `<div class="card">
     <h2>The business set — locked</h2>
     <p class="fine">Nova is for your own day — these stay locked unless you own a business Launch:</p>
-    <ul class="included-list">${BUSINESS_FEATURES.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul>
+    <ul class="included-list">${BUSINESS_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul>
     <div class="row"><button class="btn primary" data-action="goto" data-tab="store">See business Launches in the Store</button></div>
   </div>`;
 }
@@ -3806,7 +3389,7 @@ function sideCard(): string {
   const current = sideOrDefault();
   return `<div class="card">
     <h2>Business or Personal</h2>
-    <p class="fine">Two doors, one app — Business shows the business Launches and prices, Personal shows Nova and personal prices, and switching never changes what you own.</p>
+    <p class="fine">Two doors, one app — Business shows the business Faces, Personal shows the Novas, and switching never changes what you own.</p>
     <div class="row" role="group" aria-label="Business or Personal">
       <button class="btn${current === "business" ? " primary" : ""}" data-action="side-pick" data-side="business" aria-pressed="${current === "business" ? "true" : "false"}">For my business</button>
       <button class="btn${current === "personal" ? " primary" : ""}" data-action="side-pick" data-side="personal" aria-pressed="${current === "personal" ? "true" : "false"}">For me, personally</button>
@@ -3824,31 +3407,17 @@ function sideCard(): string {
 // this tab: no prices, only ownership. A Face row carries its Chat
 // button, so a purchase is one tap from its conversation.
 function renderPurchases(): string {
-  const ownedSupernovas: string[] = state?.ownedSupernovas || [];
-  const ownedNovas: string[] = state?.ownedNovas || [];
   const ownedProducts: string[] = state?.ownedProducts || [];
-  const faceRows = [
-    ...ownedSupernovas.map(
-      (n) =>
-        `<li><span>Supernova ${esc(n)}</span><button class="btn small" data-action="purchases-chat" data-photon="${esc(n)}">Chat</button></li>`,
-    ),
-    ...ownedNovas.map(
-      (n) =>
-        `<li><span>Nova ${esc(n)}</span><button class="btn small" data-action="purchases-chat" data-atom="${esc(n)}">Chat</button></li>`,
-    ),
-  ];
+  const faceRows = chatableFaces().map((f) =>
+    `<li><span>${esc(f.label)}</span><button class="btn small" data-action="purchases-chat" ${f.isAtom ? `data-atom="${esc(f.name)}"` : `data-photon="${esc(f.name)}"`}>Chat</button></li>`);
   const productRows = [
-    ...ownedProducts.map((s) => `<li><span>${esc(productDisplayName(s))}</span></li>`),
-    ...(state?.upkeep === true && !ownedProducts.includes("upkeep")
+    ...(state?.freeCode === true ? [`<li><span>Every Spark, Plug, and care plan</span></li>`] : ownedProducts.map((s) => `<li><span>${esc(productDisplayName(s))}</span></li>`)),
+    ...((state?.upkeep === true || state?.freeCode === true) && !ownedProducts.includes("upkeep")
       ? [`<li><span>Upkeep</span></li>`]
       : []),
   ];
   const ownsAnything = faceRows.length > 0 || productRows.length > 0;
-  return `
-  <section>
-    <h1 class="page-title">My Purchases</h1>
-    <p class="page-lede">Everything you own in Prism 5, in one place.</p>
-    ${
+  return `${
       ownsAnything
         ? `<div class="card">
       <h2>Yours</h2>
@@ -3859,82 +3428,35 @@ function renderPurchases(): string {
       <p>When you pick up a Nova, a Supernova, or a Spark or Plug in the Store, it will show up here.</p>
       <button class="btn store-outline store-btn" data-action="goto" data-tab="store">Browse the Store</button>
     </div>`
-    }
-  </section>`;
+    }`;
 }
 
 function renderYou(): string {
-  const ownedSupernovas: string[] = state?.ownedSupernovas || [];
-  const ownedNovas: string[] = state?.ownedNovas || [];
-  const ownedProducts: string[] = state?.ownedProducts || [];
-  // Nova and Personal Upkeep have their own card above; the list below
-  // is the business Launches and the Sparks and Plugs.
-  const listedProducts = ownedProducts.filter((s) => s !== "nova" && s !== "personal-upkeep");
-  const ownedList =
-    ownedSupernovas.length || ownedNovas.length || listedProducts.length
-      ? `<ul class="owned-list">${ownedSupernovas.map((n) => `<li>Supernova ${esc(n)}</li>`).join("")}${ownedNovas.map((n) => `<li>Nova ${esc(n)}</li>`).join("")}${listedProducts
-          .map((s) => `<li>${esc(productDisplayName(s))}</li>`)
-          .join("")}</ul>`
-      : `<p class="fine">Nothing owned yet.</p>`;
-  return `
-  <section>
-    <h1 class="page-title">You</h1>
-    <p class="page-lede">Your account, and how the app behaves — nothing for sale here.</p>
-
-    ${accountCard()}
-
-    ${nameCard()}
-
-    <div class="card">
-      <h2>Your chats</h2>
-      <p class="meter-line">${esc(meterLine())}</p>
-      ${meterBar()}
-      <p class="fine">Every purchase includes 300 chats a month, free forever — no subscription needed.</p>
-    </div>
-
-    <div class="card">
-      <h2>What you own</h2>
-      ${ownedList}
-    </div>
-
-    ${novaCard()}
-
-    ${businessLockedCard()}
-
-    <h2 class="section-title">Settings</h2>
-
-    ${sideCard()}
-
-    ${readabilityCard()}
-
-    ${openingCard()}
-
-    ${soundsCard()}
-
-    ${renderProfile()}
-
-    ${renderMemoryImport()}
-
-    ${renderFacts()}
-
-    ${renderInvites()}
-
-    ${renderProactive()}
-
-    ${renderAccountData()}
-  </section>`;
+  if (youView === "connections") return renderConnected();
+  if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
+  if (youView === "own") return smallScreen("What you own", "you-back", `${renderPurchases()}${redeemCard()}`);
+  if (youView === "memory") return smallScreen("Memory", "you-back", `${renderProfile()}${renderMemoryImport()}${renderFacts()}`);
+  if (youView === "reminders") return smallScreen("Reminders", "you-back", renderProactive());
+  if (youView === "reading") return smallScreen("Reading and sound", "you-back", `${readabilityCard()}${soundsCard()}`);
+  if (youView === "invite") return smallScreen("Invite", "you-back", renderInvites());
+  if (youView === "data") return smallScreen("Your data", "you-back", renderAccountData());
+  return `<section><h1 class="page-title">You</h1><div class="plain-list">
+    ${rowButton("you-open", "connections", "Connections")}
+    ${rowButton("you-open", "account", "Account")}
+    ${rowButton("you-open", "own", "What you own")}
+    ${rowButton("you-open", "memory", "Memory")}
+    ${rowButton("you-open", "reminders", "Reminders")}
+    ${rowButton("you-open", "reading", "Reading and sound")}
+    ${rowButton("you-open", "invite", "Invite")}
+    ${rowButton("you-open", "data", "Your data")}
+  </div></section>`;
 }
 
 // ---------- Shell ----------
 function renderNav() {
-  // Five places, Chat in the middle (Neil, Dec 8, 2026): the
-  // conversation is the center of the app, with Connected and the
-  // Store on one side and My Purchases and You on the other.
   const tabs: { id: Tab; label: string }[] = [
-    { id: "connected", label: "Connected" },
+    { id: "chat", label: "Faces" },
     { id: "store", label: "Store" },
-    { id: "chat", label: "Chat" },
-    { id: "purchases", label: "Purchases" },
     { id: "you", label: "You" },
   ];
   nav().innerHTML = tabs
@@ -3958,10 +3480,9 @@ function syncBodyLook() {
 }
 
 // ---------- Chat backgrounds: the room you talk in ----------
-// On-brand poster art behind the chat. A dozen backgrounds that swap:
-// every tab or Photon change steps to the next one in the cycle, and a
-// timer steps to the next one every minute, so the room keeps changing
-// as you move around instead of two black boxes talking to each other.
+// On-brand poster art behind the chat. A dozen backgrounds: every
+// tab or Face change steps to the next one in the cycle, and never
+// on a timer — the room changes when the person changes place.
 // Switching tabs (or Photons) slides the background along with the
 // view: it fades and shifts out, the art swaps mid-fade, and it slides
 // back in.
@@ -3979,14 +3500,12 @@ const CHAT_BACKGROUNDS = [
   "/chat-bg/bg-launchpad.jpg",
   "/chat-bg/bg-spacestation.jpg",
 ];
-const BG_SWAP_INTERVAL_MS = 60000;
 let bgIndex = 0;
 let lastBgKey = "";
-let bgIntervalTimer: number | null = null;
 
 function bgSeed(): string {
   if (tab === "chat") return activePhoton ? "photon:" + activePhoton : "chat-front";
-  return "tab:" + tab;
+  return "tab:" + tab + ":" + (tab === "you" ? youView + "/" + connectionView : "");
 }
 
 // The room art lives on two stacked layers (#app-bg-a / #app-bg-b)
@@ -4020,18 +3539,9 @@ function nextBackground(): void {
   applyBackground(CHAT_BACKGROUNDS[bgIndex]);
 }
 
-function startBgInterval(): void {
-  if (bgIntervalTimer !== null) return;
-  bgIntervalTimer = window.setInterval(() => {
-    if (document.hidden) return;
-    nextBackground();
-  }, BG_SWAP_INTERVAL_MS);
-}
-
 function syncAppBackground(): void {
   const bg = document.getElementById("app-bg") as HTMLElement | null;
   if (!bg) return;
-  startBgInterval();
   const key = bgSeed();
   const changed = key !== lastBgKey;
   lastBgKey = key;
@@ -4084,9 +3594,7 @@ function render() {
           : activePhoton
             ? renderChatThread()
             : renderChatFront();
-  else if (tab === "connected") v.innerHTML = renderConnected();
   else if (tab === "store") v.innerHTML = renderStore();
-  else if (tab === "purchases") v.innerHTML = renderPurchases();
   else v.innerHTML = renderYou();
   // Thread mode: a chat thread is a full-height flex column (see
   // body.is-thread in styles.css), so the keyboard never blocks the
@@ -4099,7 +3607,6 @@ function render() {
   );
   syncBodyLook();
   syncAppBackground();
-  syncGoogleState();
   // The chat input is never focused for the user: focusing it after
   // every render keeps the keyboard up and can scroll the messages
   // around. The owner taps it when they want to write.
@@ -4129,7 +3636,6 @@ async function refreshState(): Promise<boolean> {
         } catch {
           // Private mode: the choice lasts for this session only.
         }
-        storeVariant = accountSide;
       }
     } else if (side) {
       api.profileSave({ side }).catch(() => {});
@@ -4162,33 +3668,6 @@ function googleConnectionState(): GoogleConnection {
     return "reconnect";
   }
   return (state as any)?.auth?.signedIn ? "connected" : "not-connected";
-}
-
-// The glanceable pill in the header: the owner can tell at a glance,
-// on any tab, whether Google is connected. A state change fades the
-// pill out and back in slowly (600ms) rather than swapping the words
-// in a chop — the fade rule.
-function syncGoogleState(): void {
-  const el = document.getElementById("google-state");
-  if (!el) return;
-  const s = googleConnectionState();
-  const label =
-    s === "connected"
-      ? "Google connected"
-      : s === "reconnect"
-        ? "Google reconnect needed"
-        : s === "not-connected"
-          ? "Google not connected"
-          : s === "unreachable"
-            ? "Google unreachable"
-            : "Checking Google…";
-  if (el.dataset.state === s && el.textContent === label) return;
-  el.dataset.state = s;
-  el.classList.add("is-changing");
-  window.setTimeout(() => {
-    el.textContent = label;
-    el.classList.remove("is-changing");
-  }, 300);
 }
 
 async function loadConnected() {
@@ -4298,50 +3777,7 @@ async function reloadMessages() {
 // the choice in storeOpen, and answers with the toggle blip — no native
 // <details>, no snap.
 
-// ---------- Vending machine drum drag ----------
-// A horizontal drag across a machine's glass steps the drum, one
-// compartment per stride, the way a thumb would turn the real drum.
-// Vertical page scrolling is untouched (the window is pan-y), and a
-// drag that actually turned the drum swallows the click it ends
-// with, so a Face is never opened by accident mid-spin.
-let machineDrag: { id: string; x: number } | null = null;
-let machineDragMoved = false;
-document.addEventListener("pointerdown", (e) => {
-  machineDragMoved = false;
-  const w = (e.target as HTMLElement).closest(".machine-window");
-  const root = w?.closest(".machine") as HTMLElement | null;
-  if (!root) return;
-  machineDrag = { id: root.dataset.machine || "", x: e.clientX };
-});
-document.addEventListener("pointermove", (e) => {
-  if (!machineDrag) return;
-  const dx = e.clientX - machineDrag.x;
-  if (Math.abs(dx) < 42) return;
-  machineGo(
-    machineDrag.id,
-    (machineIndex[machineDrag.id] || 0) + (dx < 0 ? 1 : -1),
-  );
-  machineDrag.x = e.clientX;
-  machineDragMoved = true;
-});
-document.addEventListener("pointerup", () => {
-  machineDrag = null;
-});
-document.addEventListener("pointercancel", () => {
-  machineDrag = null;
-});
-document.addEventListener(
-  "click",
-  (e) => {
-    if (!machineDragMoved) return;
-    machineDragMoved = false;
-    e.stopPropagation();
-    e.preventDefault();
-  },
-  true,
-);
-
-// ---------- Interface sounds: which tap makes which sound ----------
+// ---------- App sounds: which tap makes which sound ----------
 // Every tap answers with its tiny sound, before anything else runs,
 // so a slow network or a redirect never leaves the tap silent.
 // A switch gets the toggle blip (up when it turns on, down when it
@@ -4349,6 +3785,43 @@ document.addEventListener(
 // everything else gets the click. The sound-toggle itself is not in
 // either set: its handler plays its own blip with force, so flipping
 // sounds off still answers the tap.
+let messagePressTimer: number | null = null;
+let messagePressStart: { x: number; y: number } | null = null;
+let messagePressFiredAt = 0;
+async function toggleMessageStar(el: HTMLElement) {
+  const name = el.dataset.photon || ""; const messageId = Number(el.dataset.messageId || "");
+  if (!name || !Number.isInteger(messageId) || messageId <= 0) return;
+  const starred = el.dataset.starred === "true";
+  const r = starred ? await api.unstarMessage(name, messageId) : await api.starMessage(name, messageId);
+  if (r && r.ok) { threadStarredIds = Array.isArray(r.starredIds) ? r.starredIds : threadStarredIds; toast(starred ? "Message unstarred." : "Message starred."); await loadStarredMessagesList(); }
+  else toast("That didn't work. Try again.", "err");
+  render();
+}
+function clearMessagePress() {
+  if (messagePressTimer !== null) window.clearTimeout(messagePressTimer);
+  messagePressTimer = null; messagePressStart = null;
+}
+document.addEventListener("pointerdown", (e) => {
+  const el = (e.target as HTMLElement).closest(".message-actionable[data-message-id]") as HTMLElement | null;
+  if (!el || e.button > 0) return;
+  clearMessagePress(); messagePressStart = { x: e.clientX, y: e.clientY };
+  messagePressTimer = window.setTimeout(() => { messagePressFiredAt = Date.now(); clearMessagePress(); void toggleMessageStar(el); }, 550);
+});
+document.addEventListener("pointermove", (e) => {
+  if (messagePressStart && Math.hypot(e.clientX - messagePressStart.x, e.clientY - messagePressStart.y) > 12) clearMessagePress();
+});
+for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, clearMessagePress);
+document.addEventListener("contextmenu", (e) => {
+  const el = (e.target as HTMLElement).closest(".message-actionable[data-message-id]") as HTMLElement | null;
+  if (!el) return;
+  e.preventDefault();
+  if (Date.now() - messagePressFiredAt < 900) return;
+  clearMessagePress(); messagePressFiredAt = Date.now(); void toggleMessageStar(el);
+});
+document.addEventListener("keydown", (e) => {
+  const el = (e.target as HTMLElement).closest?.(".message-actionable[data-message-id]") as HTMLElement | null;
+  if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void toggleMessageStar(el); }
+});
 const SWOOSH_ACTIONS = new Set([
   "goto",
   "back-to-front",
@@ -4370,13 +3843,20 @@ const SWOOSH_ACTIONS = new Set([
   "atom-info",
   "product-info",
   "tier-info",
+  "open-face",
+  "you-open",
+  "you-back",
+  "connection-open",
+  "connection-back",
+  "store-shelf-toggle",
+  "pricing-open",
+  "pricing-back",
+  "goto-connections",
   "card-close",
 ]);
 const TOGGLE_DIRECTIONS: Record<string, () => boolean> = {
   // The direction is read before the handler runs, so the blip knows
   // which way the switch is going.
-  "opening-toggle": () => !playOpening,
-  "opening-off": () => false,
   "push-toggle": () => !(pushData && pushData.subscribed),
   "read-contrast": () => !readContrast,
   "nova-checkins": () => !(state?.novaSettings?.checkIns ?? true),
@@ -4407,28 +3887,16 @@ document.addEventListener("click", async (e) => {
   }
   const action = t.dataset.action || "";
   if (action in TOGGLE_DIRECTIONS) playToggle(TOGGLE_DIRECTIONS[action]());
-  else if (action === "group-toggle" || action === "machine-list-toggle" || action === "thread-menu-toggle")
-    // A collapsible opening or closing is a switch: the toggle blip,
-    // up when it opens, down when it closes, read before the flip.
-    playToggle(!(t.closest(".store-group, .machine-list, .thread-menu") as HTMLElement | null)?.classList.contains("open"));
+  else if (action === "thread-menu-toggle" || action === "disclosure-toggle" || action === "faces-more-toggle")
+    playToggle(t.getAttribute("aria-expanded") !== "true");
   else if (SWOOSH_ACTIONS.has(action)) playSwoosh();
   else if (action !== "sound-toggle") playClick();
-  if (action === "group-toggle") {
-    // Flip the Store section in place — no re-render, so the collapse
-    // animation runs — and remember the choice for the next render.
-    const wrap = t.closest(".store-group") as HTMLElement | null;
-    if (wrap) {
-      const open = wrap.classList.toggle("open");
-      t.setAttribute("aria-expanded", String(open));
-      const g = t.dataset.group || "";
-      if (g) storeOpen[g] = open;
-    }
-  } else if (action === "machine-list-toggle") {
-    const wrap = t.closest(".machine-list") as HTMLElement | null;
-    if (wrap) {
-      const open = wrap.classList.toggle("open");
-      t.setAttribute("aria-expanded", String(open));
-    }
+  if (action === "disclosure-toggle") {
+    const wrap = t.closest(".disclosure") as HTMLElement | null;
+    if (wrap) t.setAttribute("aria-expanded", String(wrap.classList.toggle("open")));
+  } else if (action === "faces-more-toggle") {
+    const wrap = document.querySelector(".faces-more") as HTMLElement | null;
+    if (wrap) t.setAttribute("aria-expanded", String(wrap.classList.toggle("open")));
   } else if (action === "thread-menu-toggle") {
     const wrap = t.closest(".thread-menu") as HTMLElement | null;
     if (wrap) {
@@ -4445,16 +3913,16 @@ document.addEventListener("click", async (e) => {
       dayOpen = false;
       // A connect confirmation only lives on the Connected tab it
       // belongs to, and so does a connect failure.
-      if (tab !== "connected") {
+      if (!(tab === "you" && youView === "connections")) {
         justConnected = "";
         connectError = "";
         connectErrorKind = "";
       }
+      if (tab === "store") storeShelfOpen = scrollTo === "store-upkeep";
+      if (tab === "you") { youView = ""; connectionView = ""; }
       // Ending a call leaves the thread; the call screen is chat-only.
       if (callPhotonName) endCall();
-      if (tab === "connected") loadConnected().then(render);
       if (tab === "you") loadYou().then(render);
-      if (tab === "store") loadStripeStatus().then(render);
       render();
       // A new place starts at its top: the last tab's scroll depth
       // must not carry over (a switch used to land mid-page).
@@ -4471,6 +3939,37 @@ document.addEventListener("click", async (e) => {
     // Staying on the same tab switches at once too.
     if (next !== tab) fadeTo(doSwitch);
     else doSwitch();
+  } else if (action === "you-open") {
+    youView = t.dataset.view || ""; connectionView = "";
+    if (youView === "connections") loadConnected().then(render);
+    render(); window.scrollTo(0, 0);
+  } else if (action === "you-back") {
+    youView = ""; connectionView = ""; render(); window.scrollTo(0, 0);
+  } else if (action === "connection-open") {
+    connectionView = t.dataset.view || ""; render(); window.scrollTo(0, 0);
+  } else if (action === "connection-back") {
+    connectionView = ""; render(); window.scrollTo(0, 0);
+  } else if (action === "store-shelf-toggle") {
+    storeShelfOpen = !storeShelfOpen; render();
+  } else if (action === "pricing-open") {
+    // The one door prices walk through: the sheet (explanation, then
+    // this item's figures and checkout) is built here, on the tap,
+    // and nowhere else. Closing it re-gates; nothing is remembered.
+    if (!stripeStatusData) await loadStripeStatus();
+    const html = pricingSheetHtml(t.dataset.kind || "generic", t.dataset.id || "");
+    if (html) openCard(html, t.closest("#card-modal") ? cardOpener || t : t);
+  } else if (action === "pricing-back") {
+    const kind = t.dataset.kind || ""; const id = t.dataset.id || "";
+    if (kind === "photon") openPhotonCard(id, cardOpener);
+    else if (kind === "atom") openAtomCard(id, cardOpener);
+    else if (kind === "product" || kind === "personality") openProductCard(id, cardOpener);
+    else if (kind === "tier") openTierCard(id as TierId, cardOpener);
+  } else if (action === "goto-connections") {
+    tab = "you"; youView = "connections"; connectionView = ""; dayOpen = false;
+    loadConnected().then(render); render(); window.scrollTo(0, 0);
+  } else if (action === "open-face") {
+    const name = t.dataset.photon || ""; dayOpen = false; tab = "chat";
+    if (name) { if (PHOTONS.some((x) => x.name === name)) openPhoton(name); else openThread(name); }
   } else if (action === "email-open") {
     // A summary row opens the whole message, one tap.
     const p = t.dataset.provider || "";
@@ -4521,16 +4020,6 @@ document.addEventListener("click", async (e) => {
     setReadSize(s === "large" || s === "xl" ? s : "normal");
   } else if (action === "read-contrast") {
     setReadContrast(!readContrast);
-  } else if (action === "opening-toggle") {
-    // Upkeep switch: flip the opening on or off for every later
-    // open, on this device. The change takes effect from the next
-    // open — an opening already playing is untouched.
-    setPlayOpening(!playOpening);
-    toast(
-      playOpening
-        ? "The opening animation will play when the app opens."
-        : "The opening animation is off — the app will open straight in.",
-    );
   } else if (action === "sound-toggle") {
     // Upkeep switch: flip the interface sounds on or off, on this
     // device. The blip is forced, so flipping them off still answers
@@ -4540,7 +4029,7 @@ document.addEventListener("click", async (e) => {
     setSoundsEnabled(on);
     playToggle(on, true);
     render();
-    toast(on ? "Interface sounds are on." : "Interface sounds are off.");
+    toast(on ? "App sounds are on." : "App sounds are off.");
   } else if (action === "nova-checkins" || action === "nova-nudges") {
     // Nova's gentler default, switched by the owner: check-ins or
     // getting-started nudges, on until turned off. Saved on the server
@@ -4559,13 +4048,6 @@ document.addEventListener("click", async (e) => {
       toast("That switch didn't save. Try again.", "err");
     }
     render();
-  } else if (action === "opening-off") {
-    // The persistent off switch on the opening itself: turn the
-    // opening off for every later open, then skip the rest of this one. The
-    // splash's own tap-to-skip listener does the fade-out (this tap
-    // bubbles up to it); this handler only records the choice.
-    setPlayOpening(false);
-    toast("The opening won't play again. Turn it back on in You, under Settings.");
   } else if (action === "side-pick") {
     // A door, picked in the first-open chooser or in the You tab: the
     // choice persists on this device, the chooser goes away, and the
@@ -4576,8 +4058,8 @@ document.addEventListener("click", async (e) => {
     render();
     toast(
       picked === "personal"
-        ? "Personal side — Nova and personal prices."
-        : "Business side — Supernova, Satellite, and business prices.",
+        ? "Personal side — the Novas."
+        : "Business side — the Supernovas.",
     );
   } else if (action === "chooser-skip") {
     // Continue into the app without signing in — and without picking a
@@ -4686,47 +4168,15 @@ document.addEventListener("click", async (e) => {
     if (photonName) openPhoton(photonName);
     else if (atomName) openThread(atomName);
     else render();
-  } else if (action === "machine-prev") {
-    // A machine steps in place — no full re-render, so the page does
-    // not jump and open Store sections stay open.
-    machineGo(t.dataset.machine || "", (machineIndex[t.dataset.machine || ""] || 0) - 1);
-  } else if (action === "machine-next") {
-    machineGo(t.dataset.machine || "", (machineIndex[t.dataset.machine || ""] || 0) + 1);
-  } else if (action === "machine-key" || action === "machine-goto") {
-    machineGo(t.dataset.machine || "", Number(t.dataset.index || 0));
-  } else if (action === "machine-dispense") {
-    // Store: the selected Face's card drops into the pickup bay. The
-    // card itself (and its Buy button) is already the bay's active
-    // card — the drop is the machine answering the press.
-    const root = t.closest(".machine") as HTMLElement | null;
-    if (root) {
-      root.classList.remove("dispensing");
-      void root.offsetWidth;
-      root.classList.add("dispensing");
-      window.setTimeout(() => root.classList.remove("dispensing"), 950);
-    }
   } else if (action === "product-info") {
     openProductCard(t.dataset.slug || "", t);
   } else if (action === "tier-info") {
-    openTierCard((t.dataset.tier as "supernova" | "satellite" | "upkeep") || "supernova", t);
+    openTierCard((t.dataset.tier as TierId) || "supernova", t);
   } else if (action === "card-close") {
     closeCard();
   } else if (action === "goto-messenger") {
-    // The Connections card's "Connect a Facebook Page": jump to the
-    // Messenger section, where the Page token goes in. The swap runs
-    // first (see fadeTo), and the scroll happens once the new view
-    // is rendered, so the section is there to scroll to.
-    fadeTo(
-      () => {
-        tab = "connected";
-        loadConnected().then(render);
-        render();
-      },
-      () => {
-        const el = document.getElementById("messenger");
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-      },
-    );
+    tab = "you"; youView = "connections"; connectionView = "messenger";
+    loadConnected().then(render); render(); window.scrollTo(0, 0);
   } else if (action === "page-select") {
     // Which connected Page's threads to show. Empty id = the server's Page.
     const id = t.dataset.id || "";
@@ -5082,9 +4532,6 @@ document.addEventListener("click", async (e) => {
     saveCustom({ done: true, step: 3 }).then((ok) => {
       if (ok) finishCustom();
     });
-  } else if (action === "variant") {
-    storeVariant = (t.dataset.variant as "personal" | "business") || "personal";
-    render();
   } else if (action === "clear-name") {
     api.setCustomName("").then(async (r: any) => {
       if (r && r.ok) {
@@ -5205,7 +4652,7 @@ document.addEventListener("click", async (e) => {
       importedContacts = importedContacts.filter((_, i) => i !== idx);
       render();
     } else if (r?.error === "gmail_not_connected") {
-      toast("Connect a Gmail account in Connected first.", "err");
+      toast("Connect Gmail in You → Connections first.", "err");
     } else {
       toast("That request didn't send. Try again.", "err");
     }
@@ -5466,7 +4913,7 @@ document.addEventListener("submit", async (e) => {
       await reloadMessengerThreads();
       render();
     } else {
-      toast(r?.message || "That Page didn't connect. Check the token and try again.", "err");
+      toast(r?.message || "That Page didn't connect. Check the code and try again.", "err");
     }
   } else if (form.id === "research-form") {
     e.preventDefault();
@@ -5564,7 +5011,7 @@ document.addEventListener("submit", async (e) => {
     } else if (r?.error === "contact_declined") {
       toast("That contact was declined.", "err");
     } else if (r?.error === "gmail_not_connected") {
-      toast("Connect a Gmail account in Connected first.", "err");
+      toast("Connect Gmail in You → Connections first.", "err");
     } else {
       toast("That request didn't send. Try again.", "err");
     }
@@ -5760,283 +5207,8 @@ function setupKeyboardDock(): void {
   });
 }
 
-// ---------- Opening splash ----------
-// The opening plays on every app open, then fades to the chat. The
-// chat renders underneath while it plays, so nothing waits on it,
-// and it never touches settings or the chosen Face — it is only a
-// full-screen overlay that removes itself. Reduced motion skips it
-// entirely (the CSS hides it too, so it never shows even before
-// this runs). Tap skips it early: the owner never has to wait it
-// out.
-//
-// The opening is a film again (Nov 26, 2026) — not the retired
-// v5 film (the crystalline figure on the diner counter, cut on
-// Nov 18, whose stale copy kept playing on fresh installs), and
-// not the DOM hero stage that carried the opening for a day. The
-// first film in this seat was a per-Face composite; Neil cut it
-// the same evening ("paper stick figures") and the seat now
-// carries the CINEMA film: one continuous journey through the
-// Labs, filmed the Loremaster way — see the Opening film section
-// below. The splash's backdrop still is the new film's own hall.
-//
-// First ever open reads "Welcome"; every open after that reads
-// "Welcome back" — the words are an overlay, as they always were.
-// The coloring around the animation rotates through ten schemes, one per open, cycling in order: the
-// open count lives in localStorage (prism5.splashOpens) and the scheme
-// is SPLASH_SCHEME_IDS[(count - 1) % 10]. The scheme colors live in
-// public/styles.css as [data-scheme] rules on .opening-splash.
-// Order: 1 Diner Classic, 2 Cherry Soda, 3 Midnight Launch,
-// 4 Jukebox Mint, 5 Atomic Sunset, 6 Bubblegum Chrome,
-// 7 Drive-In Aqua, 8 Golden Rocket, 9 Starlight Lilac,
-// 10 Checkered Flag.
-const SPLASH_SCHEME_IDS = [
-  "diner-classic",
-  "cherry-soda",
-  "midnight-launch",
-  "jukebox-mint",
-  "atomic-sunset",
-  "bubblegum-chrome",
-  "drive-in-aqua",
-  "golden-rocket",
-  "starlight-lilac",
-  "checkered-flag",
-] as const;
-const SPLASH_OPENS_KEY = "prism5.splashOpens";
-// A plain black layer that fades over the splash, or lifts off
-// the app, so the splash never sits inside an element whose opacity
-// animates (see .film-curtain in styles.css for why).
-function filmCurtain(z: number): HTMLDivElement {
-  const c = document.createElement("div");
-  c.className = "film-curtain";
-  c.style.zIndex = String(z);
-  document.body.appendChild(c);
-  return c;
-}
-
-let splashDismissing = false;
-// Raise the curtain over the splash, take the splash away beneath
-// it, and lift the curtain off the app. Shared by both dismiss
-// paths; the splash itself is never faded. The fast variant (an
-// OAuth return) keeps the whole move under a second so the owner
-// is not left staring at black before the thing they just did.
-function dismissSplashWithCurtain(fast = false): void {
-  const splash = document.getElementById("opening-splash");
-  if (!splash || !splash.isConnected || splashDismissing) return;
-  splashDismissing = true;
-  const c = filmCurtain(110);
-  if (fast) c.style.transitionDuration = "0.35s";
-  c.classList.add("in");
-  window.setTimeout(() => {
-    splash.remove();
-    maybeShowChooser();
-    c.classList.remove("in");
-    if (fast) c.style.transitionDuration = "0.6s";
-    c.classList.add("out");
-    window.setTimeout(() => c.remove(), fast ? 700 : 1400);
-  }, fast ? 400 : 750);
-}
-
-// ---------- Opening film ----------
-// CINEMA v2 (shipped Nov 26, 2026, Neil: "That's the opening —
-// ship it") — real generated cinematic footage, nothing
-// composited: one continuous journey through the Labs. The camera
-// glides the great hall, passes through the glowing doors into
-// Nova's garage (she rises from her creeper and gives the passing
-// camera her wry, listening look), through the Supernova lawyer's
-// office as she opens the frosted-glass door and ushers the
-// camera in, and into the rotunda, where the great glass prism
-// catches the dome's sunlight, ignites, and blooms to white —
-// resolving into the Card Mark, held, then a slow fade to cream.
-// 21.1 s, 720×1280. The build record lives in the opening-cinema
-// project (BUILD-V2.md). Sound: the Egmont coda spine with real
-// effects forward — the film plays WITH sound wherever the
-// browser allows it (see runOpeningFilm).
-//
-// The film is STREAMED from /opening-film.mp4 — it is not in the
-// service worker's precache and the fetch handler never stores
-// it (see public/sw.js), so the install stays light. The splash's
-// backdrop still (a frame of the film's own hall) is precached
-// instead and covers the moment before the first frame arrives.
-// The film dismisses through the same black curtain as every
-// opening before it: on its own end, on a tap anywhere (the
-// splash's tap-to-skip), or on the backstop in playOpeningSplash.
-// If the film cannot play at all, the opening falls back to the
-// hold still — the lit prism as a poster — for a short
-// breath, then out. Never a stuck splash.
-const OPENING_FILM_SRC = "/opening-film.mp4";
-const OPENING_POSTER_SRC = "/opening-poster.jpg";
-const OPENING_BACKDROP_SRC = "/opening-backdrop.jpg";
-
-// The splash's caption and controls bow out as the film starts —
-// the film is the show, and a settings pill does not belong
-// on it. Tap-to-skip still works everywhere on the splash.
-function fadeSplashChrome(splash: HTMLElement): void {
-  splash
-    .querySelectorAll<HTMLElement>(".opening-splash-caption, .opening-splash-controls")
-    .forEach((n) => {
-      n.style.animation = "none";
-      n.style.transition = "opacity 0.45s ease";
-      void n.offsetWidth;
-      n.style.opacity = "0";
-    });
-}
-
-let filmStarted = false;
-function runOpeningFilm(
-  splash: HTMLElement,
-  backdrop: HTMLElement | null,
-  dismiss: () => void,
-): void {
-  if (filmStarted) return;
-  filmStarted = true;
-  const vid = document.createElement("video");
-  vid.className = "opening-film";
-  vid.src = OPENING_FILM_SRC;
-  vid.poster = OPENING_BACKDROP_SRC;
-  // The opening plays WITH sound (Neil, Nov 26, 2026): the film
-  // starts unmuted, and if the browser refuses autoplay with
-  // sound the play below retries muted rather than not at all —
-  // and the first tap or keypress anywhere unmutes it, so a
-  // muted start still finds its voice at the owner's first touch.
-  vid.muted = false;
-  vid.autoplay = true;
-  vid.playsInline = true;
-  vid.preload = "auto";
-  vid.setAttribute("aria-hidden", "true");
-  // Directly after the backdrop still, under the caption and the
-  // controls (their z-indexes keep them on top) — the same seat
-  // the hero stage took before it.
-  if (backdrop) splash.insertBefore(vid, backdrop.nextSibling);
-  else splash.appendChild(vid);
-  fadeSplashChrome(splash);
-  let fellBack = false;
-  const fallback = () => {
-    if (fellBack) return;
-    fellBack = true;
-    // The film could not play (a dead connection, a file the
-    // browser cannot decode): the opening becomes its own hold
-    // still — the full assembly as a poster — for a short breath,
-    // then out through the curtain as usual.
-    vid.remove();
-    if (backdrop instanceof HTMLImageElement) {
-      // The hold still takes the backdrop's seat: whole and crisp —
-      // clear the letterbox haze and fit the whole frame, or the
-      // fallback would crop the assembly the way cover once cropped
-      // the film (see .opening-film in styles.css).
-      backdrop.style.objectFit = "contain";
-      backdrop.style.filter = "none";
-      backdrop.style.transform = "none";
-      backdrop.src = OPENING_POSTER_SRC;
-    }
-    window.setTimeout(dismiss, 3500);
-  };
-  vid.addEventListener("ended", () => dismiss());
-  vid.addEventListener("error", fallback);
-  const unmute = () => {
-    vid.muted = false;
-  };
-  window.addEventListener("pointerdown", unmute, { once: true });
-  window.addEventListener("keydown", unmute, { once: true });
-  const played = vid.play();
-  if (played) {
-    played.catch(() => {
-      // Autoplay with sound was refused: start muted (the gesture
-      // listeners above unmute at the first touch) — and only if
-      // even a muted start is refused does the poster fallback run.
-      if (fellBack) return;
-      vid.muted = true;
-      const retried = vid.play();
-      if (retried) retried.catch(fallback);
-      else fallback();
-    });
-  }
-}
-function playOpeningSplash(returning: boolean): void {
-  const splash = document.getElementById("opening-splash");
-  const backdrop = document.getElementById("opening-splash-poster");
-  const greeting = document.getElementById("opening-splash-greeting");
-  if (!splash) return;
-  if (!playOpening) {
-    // The owner turned the opening off: no opening, no wait, no
-    // open counted — straight into the app. The chooser check still
-    // runs (init calls it again after render, when state is loaded).
-    splash.remove();
-    maybeShowChooser();
-    return;
-  }
-  // Count this open, then pick the greeting and the scheme from it.
-  // If storage is unavailable (private mode), fall back to open 1.
-  let opens = 0;
-  try {
-    opens = Number(localStorage.getItem(SPLASH_OPENS_KEY) || "0") || 0;
-  } catch {
-    opens = 0;
-  }
-  opens += 1;
-  try {
-    localStorage.setItem(SPLASH_OPENS_KEY, String(opens));
-  } catch {
-    // Storage unavailable: the splash still plays, just as open 1.
-  }
-  const isFirst = opens === 1;
-  splash.setAttribute("data-scheme", SPLASH_SCHEME_IDS[(opens - 1) % SPLASH_SCHEME_IDS.length]);
-  if (greeting) greeting.textContent = isFirst ? "Welcome" : "Welcome back";
-  const dismiss = () => {
-    dismissSplashWithCurtain();
-  };
-  // A tap on the opening skips it with a swoosh — except a tap on
-  // the "Don't play again" pill, which already answered with its
-  // own toggle blip. The opening ending on its own, and the
-  // backstop below, dismiss without a sound: no sound without a
-  // user gesture.
-  const dismissByTap = (e: Event) => {
-    if (!(e.target as HTMLElement).closest("[data-action]")) playSwoosh();
-    dismiss();
-  };
-  if (returning) {
-    // Coming back from Google (a sign-in or a connect): the opening
-    // already played on the way out, and sitting through it again is
-    // a dead pause before the thing the owner just did. The splash
-    // stays as a static branded cover in the scheme color while the
-    // app loads underneath — no animation, no wait — and init
-    // dismisses it fast the moment the first render lands.
-    // Backstop: that fast dismiss only runs after the first render,
-    // and a slow server can delay the render without bound — so the
-    // cover goes away on the slow fade after 6s regardless. The app
-    // underneath is usable, and state fills in when it arrives. A
-    // cover with no escape hatch is the "connecting forever" the
-    // owner reported.
-    splash.addEventListener("click", dismissByTap, { once: true });
-    window.setTimeout(() => {
-      if (splash.isConnected) dismiss();
-    }, 6000);
-    return;
-  }
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    splash.remove();
-    maybeShowChooser();
-    return;
-  }
-  splash.addEventListener("click", dismissByTap, { once: true });
-  // Backstop: if the film stalls (a connection that never delivers
-  // a frame), do not trap the owner behind the splash. The film
-  // runs ~22.6s and dismisses itself on its end; this sits safely
-  // past it.
-  window.setTimeout(dismiss, 26000);
-  // The film IS the opening: it starts the moment the splash is
-  // up, over the backdrop still of its own first beat.
-  runOpeningFilm(splash, backdrop, dismiss);
-}
-
-// The fast dismiss for an OAuth return: the same black curtain as
-// the opening's exit, at a quicker tempo, once the first render has
-// landed. The chooser check runs after, as usual.
-function dismissSplashFast(): void {
-  dismissSplashWithCurtain(true);
-}
-
 // ---------- First-open chooser ----------
-// Shown once, after the opening, only when the account has never
+// Shown once, only when the account has never
 // signed in and the owner has never dismissed it. It exists so the
 // account benefits are offered up front instead of hiding at the
 // bottom of Upkeep: the sign-in is the same Google flow as the
@@ -6046,7 +5218,7 @@ function dismissSplashFast(): void {
 // Two doors, one app (Nov 19, 2026): "For my business" / "For me,
 // personally" — the website's two doors, as the front door of the app,
 // before Chat / Connected / Store / You. The choice persists on this
-// device (see SIDE_KEY, next to storeVariant); until a door is picked
+// device (see SIDE_KEY); until a door is picked
 // the chooser shows on every open, and the app shows the business side.
 // This replaces the old first-run landing: the pitch and the Google
 // sign-in live on the chooser card itself now, so there is one front
@@ -6062,9 +5234,7 @@ function maybeShowChooser(): void {
   if (suppressChooserOnce) return;
   // A door already picked on this device: never show it again here.
   if (loadSide() !== "") return;
-  // State is not loaded yet (the reduced-motion path dismisses the
-  // splash before refreshState finishes): init calls this again after
-  // render, so returning here loses nothing.
+  // State is not loaded yet: init calls this again after render.
   if (!state) return;
   // A door already picked on the account — on another device, or on
   // the website: the account is the truth, so no asking again here.
@@ -6072,9 +5242,6 @@ function maybeShowChooser(): void {
   // cache above; this is the belt to its braces for a state that
   // arrived another way.)
   if ((state as any)?.side === "business" || (state as any)?.side === "personal") return;
-  // The opening is still playing: its dismiss calls this again when
-  // it goes away, so the chooser never covers the opening.
-  if (document.getElementById("opening-splash")?.isConnected) return;
   chooserShown = true;
   const el = document.createElement("div");
   el.id = "side-chooser";
@@ -6084,7 +5251,7 @@ function maybeShowChooser(): void {
     <h1>Prism 5</h1>
     <p class="chooser-lede">One assistant that does it all, and becomes a second you.</p>
     <div class="chooser-doors">
-      <button class="chooser-door" data-action="side-pick" data-side="business"><img src="/brand/poster-supernova.jpg" alt=""><span>For my business</span></button>
+      <button class="chooser-door" data-action="side-pick" data-side="business"><img src="/brand/gem.jpg" alt=""><span>For my business</span></button>
       <button class="chooser-door" data-action="side-pick" data-side="personal"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><span>For me, personally</span></button>
     </div>
     <button class="btn primary chooser-signin" data-action="signin">Sign in or create account with Google</button>
@@ -6113,23 +5280,17 @@ function hideChooser(): void {
       // claim below still runs if the account is already signed in.
     }
   }
-  // A return from Google (app sign-in or any connect) skips the opening:
-  // it already played on the way out, and sitting through it again is
-  // a dead pause before the thing the owner just did. The splash stays
-  // as a static cover until the first render lands, then goes away
-  // fast (dismissSplashFast, below).
-  const returning =
-    params.has("signin") || params.has("gmail") || params.has("google") || params.has("outlook");
-  // main.js ran: the inline splash backstop in index.html stands down.
-  window.clearTimeout((window as any).__prismSplashFallback);
-  playOpeningSplash(returning);
+  // No opening movie (Neil, Dec 10, 2026 — saved for ads): the app
+  // opens straight to Faces, with no film and no delay.
   setupKeyboardDock();
   const t = params.get("tab");
   // Old tab names still land in the right place: a bookmark or an old
   // installed copy asking for Inboxes or Upkeep gets Connected or You.
-  if (t === "inboxes") tab = "connected";
+  if (t === "inboxes" || t === "connected") { tab = "you"; youView = "connections"; }
+  else if (t === "purchases") { tab = "you"; youView = "own"; }
   else if (t === "upkeep") tab = "you";
-  else if (t === "connected" || t === "store" || t === "you" || t === "chat" || t === "purchases") tab = t as Tab;
+  else if (t === "faces") tab = "chat";
+  else if (t === "store" || t === "you" || t === "chat") tab = t as Tab;
   // The connect-return flags are set here, before the first render, so
   // the confirmation banner (or the plain-word error with its retry)
   // is already in the Connected tab the owner lands on — not painted in
@@ -6158,6 +5319,7 @@ function hideChooser(): void {
     connectError = "Outlook sign-in didn't finish. Try again.";
     connectErrorKind = "outlook";
   }
+  if (gmailParam || googleParam || outlookParam) { tab = "you"; youView = "connections"; connectionView = ""; }
   // App sign-in return: the OAuth callback hands back a one-time
   // session token, spent here once for the account id. The token is
   // then dropped from the address bar so it cannot be reused.
@@ -6183,8 +5345,7 @@ function hideChooser(): void {
       signinResult = r.isNew ? "new" : "back";
       signinName = r.auth?.name || r.auth?.email || "";
       // The chooser must not sit over a freshly signed-in account:
-      // the opening is still playing on the way back from Google, so the
-      // chooser cannot have shown yet, but if it did, take it down.
+      // if it showed, take it down.
       hideChooser();
     } else {
       signinResult = "error";
@@ -6217,7 +5378,7 @@ function hideChooser(): void {
     // 10s — a restart, a dead connection). Say so, and retry once a
     // few seconds later so a transient restart heals itself instead
     // of leaving an empty shell with no sign-in button.
-    toast("Couldn't reach the server just now — checking again in a moment.", "err");
+    toast("Prism didn't answer just now — checking again in a moment.", "err");
     window.setTimeout(async () => {
       await refreshState();
       render();
@@ -6250,36 +5411,17 @@ function hideChooser(): void {
   // hold the render hostage: the calls are bounded now (see req in
   // api.ts), and even so the first render lands after 8s at the
   // latest, with the load finishing in the background and re-rendering
-  // when it arrives. Before this, a stalled load left the opening
-  // cover up with nothing behind it — the "connecting forever".
-  const preload =
-    tab === "connected"
-      ? loadConnected()
-      : tab === "you"
-        ? loadYou()
-        : tab === "store"
-          ? loadStripeStatus()
-          : null;
+  // when it arrives. Before this, a stalled load left a cover
+  // up with nothing behind it — the "connecting forever".
+  const preload = tab === "you" ? (youView === "connections" ? Promise.all([loadYou(), loadConnected()]) : loadYou()) : null;
   if (preload) {
     const settled = preload.catch(() => {});
     await Promise.race([settled, new Promise((r) => window.setTimeout(r, 8000))]);
     settled.then(() => render());
   }
   render();
-  if (returning) dismissSplashFast();
   maybeShowChooser();
-  // Chat first (Neil, Dec 8, 2026): the app opens into the
-  // conversation, not onto a front page to pick from. When this
-  // account owns a Face and the owner landed on Chat, open the
-  // first Face's thread right away, so they can just start talking.
-  // The dropdown at the top of the thread moves between Faces from
-  // there, and the back button still returns to the front. A thread
-  // opens directly — the customization steps stay one tap away in
-  // the thread's own menu, and never stand in front of the chat.
-  if (tab === "chat" && !activePhoton && !customizePhoton && state) {
-    const firstFace = chatableFaces()[0];
-    if (firstFace) void openThread(firstFace.name);
-  }
+  // Faces first (Neil, Dec 10, 2026): portraits are the home screen; no thread auto-opens.
   const gmail = gmailParam;
   if (gmail === "connected") toast("Gmail account connected.");
   if (gmail === "error") toast("Gmail sign-in didn't finish. Try again.", "err");
@@ -6292,9 +5434,7 @@ function hideChooser(): void {
   // The return params have done their job: drop them from the address
   // bar so a refresh doesn't replay the banners and toasts. The flags
   // above already carry this boot's state.
-  if ((gmailParam || googleParam || outlookParam) && tab === "connected") {
-    history.replaceState(null, "", "/?tab=connected");
-  }
+  if (gmailParam || googleParam || outlookParam) history.replaceState(null, "", "/?tab=you");
   // A failed connect drops back on Connected with the failure in the
   // Email section, where its retry goes straight back to the sign-in
   // that failed (see connectErrorKind). No chooser reopens: the retry

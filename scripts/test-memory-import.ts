@@ -115,7 +115,7 @@ check("prompt names the owner", prompt.includes("Their name is Neil Joseph Saind
 check("prompt carries the identity block", prompt.includes("Calyn") && prompt.includes("Harvey"));
 check(
   "persona seed comes before the default persona",
-  prompt.indexOf("Jeeves") >= 0 && prompt.indexOf("Jeeves") < prompt.indexOf("You are Prism 5, the first of the Photons"),
+  prompt.indexOf("Jeeves") >= 0 && prompt.indexOf("Jeeves") < prompt.indexOf("You are Prism 5, the original Supernova"),
 );
 check("prompt never carries the free-code section", !prompt.includes("Friends & Family free code"));
 check("prompt has no table of contents", !prompt.includes("WHAT IS IN HERE"));

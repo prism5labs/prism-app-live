@@ -341,7 +341,7 @@ export async function handleStripeWebhook(req: Request): Promise<Response> {
       ok: false,
       error: "webhook_not_configured",
       message:
-        "The Stripe webhook secret isn't set on this server, so payments can't be verified yet. Buying still works, but unlocks still run through codes.",
+        "Automatic unlocks are off just now — a purchase still unlocks with a code, in You. Ask us if yours has not arrived.",
     }, 400);
   }
   const rawBody = await req.text();

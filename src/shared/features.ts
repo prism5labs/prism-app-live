@@ -31,8 +31,8 @@ export const PERSONAL_FEATURES: { id: string; label: string }[] = [
 // The business set, in plain words — what stays locked on Nova alone.
 export const BUSINESS_FEATURES: { id: string; label: string }[] = [
   { id: "front-desk", label: "Inbox, calendar and files, worked in chat — read for you, drafted for your tap" },
-  { id: "quotes-invoices", label: "Switchboard email to contacts who have approved you" },
-  { id: "client-handling", label: "Proactive checks and reminders — what needs a decision, brought to you" },
+  { id: "quotes-invoices", label: "Switchboard — email to contacts who have approved you" },
+  { id: "client-handling", label: "Checks and reminders — what needs a decision, brought to you" },
   { id: "multiple-accounts", label: "More than one email account" },
   { id: "team", label: "A helper who knows your business — your profile and notes, in every chat" },
 ];

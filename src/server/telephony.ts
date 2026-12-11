@@ -88,7 +88,7 @@ export function maskedTwilioNumber(): string | null {
 }
 
 const NOT_CONNECTED_MESSAGE =
-  "Texts and calls aren't connected yet. Add your Twilio number in the server settings to turn them on.";
+  "Texts and calls aren't available yet — that's on us, not your phone.";
 
 // --- Small response helpers (local copies; server.ts has its own) ---
 function json(data: unknown, status = 200): Response {
@@ -512,14 +512,14 @@ export async function sendText(req: Request, accountId: string, body?: any): Pro
       return json({
         ok: false,
         error: "provider_auth_failed",
-        message: "Twilio didn't accept the account details. Check the account SID and auth token.",
+        message: "Texts and calls aren't available just now — that's on us, not your phone.",
       });
     }
     if (r.status === 0) {
       return json({
         ok: false,
         error: "provider_unreachable",
-        message: "Couldn't reach Twilio. The text wasn't sent — try again in a moment.",
+        message: "The text wasn't sent — try again in a moment.",
       });
     }
     console.error("Twilio send failed:", r.status, JSON.stringify(r.data || "").slice(0, 200));
@@ -583,7 +583,7 @@ export async function dialCall(req: Request, accountId: string, body?: any): Pro
       ok: false,
       error: "no_public_url",
       message:
-        "The server needs its public address (APP_URL) set before it can place calls, so Twilio knows where to fetch the call instructions.",
+        "Calls aren't available yet — that's on us, not your phone.",
     });
   }
   const phone = toE164(resolved.phone);
@@ -594,14 +594,14 @@ export async function dialCall(req: Request, accountId: string, body?: any): Pro
       return json({
         ok: false,
         error: "provider_auth_failed",
-        message: "Twilio didn't accept the account details. Check the account SID and auth token.",
+        message: "Texts and calls aren't available just now — that's on us, not your phone.",
       });
     }
     if (r.status === 0) {
       return json({
         ok: false,
         error: "provider_unreachable",
-        message: "Couldn't reach Twilio. The call wasn't placed — try again in a moment.",
+        message: "The call wasn't placed — try again in a moment.",
       });
     }
     console.error("Twilio dial failed:", r.status, JSON.stringify(r.data || "").slice(0, 200));

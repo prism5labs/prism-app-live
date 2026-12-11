@@ -143,7 +143,7 @@ function notConnected(): Response {
     ok: false,
     error: "voice_not_connected",
     message:
-      "Live voice isn't set up yet. The server needs an ElevenLabs key before I can talk out loud — that's a setup step, not something wrong with your phone.",
+      "Live voice isn't available yet — that's on us, not your phone.",
   });
 }
 
@@ -164,7 +164,7 @@ async function gateVoice(
       error: json({
         ok: false,
         error: "not_owned",
-        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in Upkeep.`,
+        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in You.`,
       }),
     };
   }
@@ -179,7 +179,7 @@ async function gateVoice(
         ok: false,
         error: "needs_upkeep",
         message:
-          "Live voice calls come with Upkeep, $29 a month. Upkeep also brings unlimited chat, Launch updates, and priority support.",
+          "Live voice calls come with Upkeep, which also brings unlimited chat, updates, and help first when you need it.",
       }),
     };
   }
@@ -211,14 +211,9 @@ function voiceFor(accountId: string, photon: string): {
 // status is included so a bad key is distinguishable from a bad request;
 // the provider's body is not echoed back.
 async function providerError(res: Response): Promise<Response> {
-  let detail = "";
-  try {
-    const body = (await res.json()) as any;
-    const msg = body?.detail?.message || body?.detail || body?.message;
-    if (typeof msg === "string" && msg) detail = msg;
-  } catch {
-    // Not JSON, or unreadable: the plain message below stands on its own.
-  }
+  // The upstream body is drained, never echoed: no provider name or
+  // mechanism word may reach a buyer, even inside an error detail.
+  await res.text().catch(() => "");
   const authFailed = res.status === 401 || res.status === 403;
   return json(
     {
@@ -226,9 +221,8 @@ async function providerError(res: Response): Promise<Response> {
       error: authFailed ? "voice_auth_failed" : "voice_provider_error",
       providerStatus: res.status,
       message: authFailed
-        ? "ElevenLabs didn't accept the voice key on the server, so I can't talk right now. That's a setup problem, not your phone — tell Neil the key needs checking."
+        ? "Live voice isn't available just now — that's on us, not your phone."
         : "The voice service didn't answer properly just now. Try again in a moment.",
-      ...(detail ? { detail } : {}),
     },
     502,
   );
@@ -251,10 +245,10 @@ export async function voiceStatus(req: Request): Promise<Response> {
     upkeep: hasVoice,
     turnBased: true,
     message: !configured
-      ? "Live voice isn't set up yet — the server needs an ElevenLabs key."
+      ? "Live voice isn't available yet."
       : !hasVoice
         ? "Live voice is set up, and it comes with Upkeep."
-        : "Live voice is ready. Voice is turn-based for now: you talk, then I answer — not a live two-way call yet.",
+        : "Live voice is ready. You talk, then I answer out loud — not a live phone call, so I can't hear you while I'm speaking.",
   });
 }
 

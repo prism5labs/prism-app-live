@@ -186,7 +186,7 @@ const toolNames: string[] = Array.isArray(firstReq.tools)
   : [];
 check(
   "(a) tools are included in the Anthropic request",
-  toolNames.length === 9 && toolNames.includes("add_reminder") && toolNames.includes("list_inbox"),
+  toolNames.length === 11 && toolNames.includes("add_reminder") && toolNames.includes("list_inbox"),
   toolNames.join(","),
 );
 check(
@@ -245,10 +245,10 @@ check(
 const { TOOL_DEFINITIONS, executeTool } = await import("../src/server/tools");
 const defNames = TOOL_DEFINITIONS.map((t: any) => t.name);
 check(
-  "(c) TOOL_DEFINITIONS match the expected 9 read+draft tools",
+  "(c) TOOL_DEFINITIONS match the expected 11 read+draft+memory tools (remember/forget, Stage 3)",
   JSON.stringify([...defNames].sort()) ===
     JSON.stringify(
-      ["add_reminder", "calendar_freebusy", "list_calendar_events", "list_inbox", "list_reminders", "read_drive_file", "read_email", "save_draft", "search_drive"].sort(),
+      ["add_reminder", "calendar_freebusy", "list_calendar_events", "list_inbox", "list_reminders", "read_drive_file", "read_email", "save_draft", "search_drive", "remember", "forget"].sort(),
     ),
   defNames.join(","),
 );

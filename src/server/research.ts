@@ -142,12 +142,12 @@ export async function handleResearch(req: Request): Promise<Response> {
       ok: false,
       error: "research_not_connected",
       message:
-        "Web search isn't connected on this server yet. It needs a Brave Search key, and until then I can't look things up live — paste the page or the facts here and I'll work from that.",
+        "Web search isn't available yet, so I can't look things up live — paste the page or the facts here and I'll work from that.",
     });
   }
   try {
     const results = await searchWeb(query);
-    return json({ ok: true, query, provider: "brave", results });
+    return json({ ok: true, query, results });
   } catch (e) {
     console.error("research failed:", e);
     return json({

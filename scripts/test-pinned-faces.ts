@@ -10,7 +10,7 @@
 //   5. An unknown name is a 400, and a missing account id is a 400
 //      on list, pin, and unpin.
 //   6. The client carries the pinned API, the Pin/Unpin control in
-//      the thread head, and the Pinned section on the Chat front.
+//      the thread head, and pinned-first Faces with a tile badge.
 //
 // Run: bun scripts/test-pinned-faces.ts (spawns the real server on
 // :3128 against a throwaway DATA_DIR; no network, no brain needed).
@@ -213,8 +213,8 @@ try {
     main.includes('"pin-face"') && main.includes('"unpin-face"') && main.includes("isPinnedFace(p.name)"),
   );
   check(
-    "client: Chat front renders a Pinned section first for owned Faces",
-    main.includes(">Pinned</h2>") || main.includes("Pinned</h2>"),
+    "client: Faces sorts pinned first and badges the tile (Dec 10 redesign)",
+    main.includes("Number(isPinnedFace(b.name))-Number(isPinnedFace(a.name))") && main.includes('face-tile-pin">Pinned</span>'),
   );
   check(
     "client: pinned state is loaded with state and with the thread",

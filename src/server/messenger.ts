@@ -59,7 +59,7 @@ export function messengerConfigured(): boolean {
 
 // Personal Messenger, in plain words, wherever a status answer goes.
 export const PERSONAL_MESSENGER_NOTE =
-  "Personal Messenger has no supported API: Meta offers messaging for Facebook Pages (business pages) only, so a personal Messenger account cannot be connected by this module. For personal threads, paste the messages into chat and your Supernova will read them there.";
+  "Personal Messenger cannot be connected: Meta offers messaging for Facebook Pages only. For personal threads, paste the messages into chat and your Supernova will read them there.";
 
 export type MessengerStatus = {
   ok: boolean;
@@ -88,8 +88,8 @@ export function messengerStatus(): MessengerStatus {
     webhookVerifyTokenSet: webhookVerifyToken().length > 0,
     personalMessenger: { connected: false, note: PERSONAL_MESSENGER_NOTE },
     message: configured
-      ? "Facebook Page messaging is connected. Personal Messenger is not connected — there is no supported API for it."
-      : "Facebook Page messaging is not connected yet — set META_PAGE_ID and META_PAGE_ACCESS_TOKEN. Personal Messenger is not connected either — there is no supported API for it.",
+      ? "Facebook Page messaging is connected. Personal Messenger cannot be connected — Meta offers messaging for Pages only."
+      : "Facebook Page messaging is not connected yet. Personal Messenger cannot be connected — Meta offers messaging for Pages only.",
   };
 }
 
@@ -118,12 +118,12 @@ export async function connectPage(
     return {
       ok: false,
       error: "token_rejected",
-      message: r.error?.message || "Meta did not accept that token.",
+      message: "Meta did not accept that code. Check it and try again.",
     };
   }
   const pageIdVal = String(r.data?.id || "").trim();
   const pageName = String(r.data?.name || "").trim();
-  if (!pageIdVal) return { ok: false, error: "token_rejected", message: "Meta did not return a Page for that token." };
+  if (!pageIdVal) return { ok: false, error: "token_rejected", message: "Meta did not return a Page for that code." };
   setFacebookPage(accountId, pageIdVal, pageName || pageIdVal, t);
   return { ok: true, pageId: pageIdVal, pageName: pageName || pageIdVal };
 }
@@ -480,7 +480,7 @@ function notConfigured(): Response {
     ok: false,
     error: "messenger_not_configured",
     message:
-      "Facebook Page messaging is not connected yet — set META_PAGE_ID and META_PAGE_ACCESS_TOKEN. Personal Messenger has no supported API and is not connected either.",
+      "Facebook Page messaging is not connected yet. Personal Messenger cannot be connected — Meta offers messaging for Pages only.",
     personalMessenger: { connected: false, note: PERSONAL_MESSENGER_NOTE },
   });
 }
@@ -588,11 +588,11 @@ export async function handleMessenger(req: Request, path: string): Promise<Respo
     const token = String(body.token || "");
     const r = await connectPage(accountId, token);
     if (!r.ok) {
-      if (r.error === "bad_token") return bad("a Page access token is required", 400);
+      if (r.error === "bad_token") return bad("that long code for your Page is required", 400);
       return json({
         ok: false,
         error: r.error,
-        message: r.message || "Meta did not accept that token. Check it and try again.",
+        message: r.message || "Meta did not accept that code. Check it and try again.",
       });
     }
     return json({ ok: true, pageId: r.pageId, pageName: r.pageName });
@@ -639,7 +639,7 @@ export async function handleMessenger(req: Request, path: string): Promise<Respo
     const r = await listMessengerThreads(25, { accountId, pageId: pageIdArg });
     if (!r.ok) {
       if (r.error === "messenger_not_configured") return notConfigured();
-      return json({ ok: false, error: r.error, metaError: r.metaError || null }, r.status || 502);
+      return json({ ok: false, error: r.error, message: "Meta did not answer that read. Try again in a moment." }, r.status || 502);
     }
     return json({ ok: true, threads: r.threads });
   }
@@ -652,7 +652,7 @@ export async function handleMessenger(req: Request, path: string): Promise<Respo
     if (!r.ok) {
       if (r.error === "messenger_not_configured") return notConfigured();
       if (r.error === "conversationId required") return bad(r.error, 400);
-      return json({ ok: false, error: r.error, metaError: r.metaError || null }, r.status || 502);
+      return json({ ok: false, error: r.error, message: "Meta did not answer that read. Try again in a moment." }, r.status || 502);
     }
     return json({ ok: true, conversationId: r.conversationId, messages: r.messages });
   }
@@ -665,7 +665,7 @@ export async function handleMessenger(req: Request, path: string): Promise<Respo
       ok: true,
       conversationId: conversationId.trim(),
       messages: listStoredMessages(conversationId.trim()),
-      note: "Messages received on the Page webhook and stored locally. Live reads come from GET /api/messenger/messages.",
+      note: "Messages received on your Page.",
     });
   }
 
@@ -688,14 +688,13 @@ export async function handleMessenger(req: Request, path: string): Promise<Respo
         });
       }
       // Meta refused the send — most often the 24-hour messaging window
-      // has closed. Meta's error is returned plainly; there is no retry
+      // has closed. Said in plain words, never Meta's own; no retry
       // with another message type and no workaround.
       return json(
         {
           ok: false,
           error: "meta_error",
-          message: r.metaError?.message || "Meta refused the send.",
-          metaError: r.metaError || null,
+          message: "Meta refused the send — most often the messaging window has closed.",
         },
         r.status || 502,
       );

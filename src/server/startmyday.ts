@@ -284,7 +284,7 @@ export async function confirmBriefingItem(
   | { ok: false; error: string; message: string }
 > {
   const cleanId = String(id || "").trim();
-  if (!cleanId) return { ok: false, error: "missing_fields", message: "An item id is needed." };
+  if (!cleanId) return { ok: false, error: "missing_fields", message: "Pick an item first." };
 
   if (kind === "event") {
     if (action === "keep") {

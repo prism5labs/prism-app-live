@@ -102,6 +102,7 @@ import {
   PHOTON_NAMES,
 } from "./shared/photons";
 import { SUPERNOVA, SATELLITE, UPKEEP, NOVA, PERSONAL_UPKEEP, PRODUCTS, CATEGORIES } from "./shared/catalog";
+import { productDisplayDescription } from "./shared/product-copy";
 import { featureAccess, hasPersonalAccess } from "./shared/features";
 import { ATOMS, atomByName } from "./shared/atoms";
 import {
@@ -491,7 +492,7 @@ function isValidAccountId(id: string): boolean {
 function brainErrorMessage(error: string): string {
   return error === "brain_unreachable" || error === "brain_error"
     ? "Something went wrong on my end. Try that again in a moment."
-    : "The brain isn't answering right now. Try that again in a moment.";
+    : "I can't answer just now. Try that again in a moment.";
 }
 
 // Chat serves both rosters: the Photons (business) and the Atoms
@@ -552,7 +553,7 @@ async function prepareChat(
       error: json({
         ok: false,
         error: "not_owned",
-        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in Upkeep.`,
+        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in You.`,
       }),
     };
   }
@@ -563,7 +564,7 @@ async function prepareChat(
         ok: false,
         error: "meter_exhausted",
         message:
-          "You've used your 300 chats for this month. Upkeep gives you unlimited chat for $29 a month, or your allowance resets next month.",
+          "You've used your 300 chats for this month. Upkeep gives you unlimited chat — Understand our pricing in the Store shows what it costs — or your allowance resets next month.",
       }),
     };
   }
@@ -599,7 +600,7 @@ async function prepareChat(
         ok: false,
         error: "brain_not_connected",
         message:
-          "The brain isn't connected yet, so I can't answer that one. Your message wasn't saved and it didn't use any of your chats.",
+          "I can't answer that one just now. Your message wasn't saved and it didn't use any of your chats.",
       }),
     };
   }
@@ -975,7 +976,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         focus: a.focus,
       })),
       categories: CATEGORIES,
-      products: PRODUCTS,
+      products: PRODUCTS.map((p) => ({ ...p, description: productDisplayDescription(p) })),
       supernovaNames: PHOTON_NAMES,
     });
   }
@@ -987,7 +988,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       ok: true,
       seeded: false,
       persona: "distilled",
-      note: "Prism starts with her persona, not the Original's private memory. The full seed is never copied into this repo.",
+      note: "Prism starts with her persona, not the Original's private memory.",
     });
   }
 
@@ -1504,7 +1505,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       return json({
         ok: false,
         error: "not_owned",
-        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in Upkeep.`,
+        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in You.`,
       });
     }
     const a = getOrCreateAccount(accountId);
@@ -1516,7 +1517,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         ok: false,
         error: "needs_upkeep",
         message:
-          "Live voice calls come with Upkeep, $29 a month. Upkeep also brings unlimited chat, Launch updates, and priority support.",
+          "Live voice calls come with Upkeep, which also brings unlimited chat, updates, and help first when you need it.",
       });
     }
     // The saved voice pick rides with the call gate, so the call UI can show
@@ -1530,7 +1531,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       voice: voiceId,
       voiceName: voiceById(voiceId).name,
       message:
-        "Live voice is turn-based: tap the mic, talk, and the reply comes back out loud. It needs Upkeep and the server's ElevenLabs key.",
+        "You talk, then I answer out loud — not a live phone call, so I can't hear you while I'm speaking.",
     });
   }
 
@@ -1594,7 +1595,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         ok: false,
         error: "google_not_configured",
         message:
-          "Gmail sign-in isn't set up on this server yet. It needs a Google OAuth client (client ID, secret, and redirect).",
+          "Gmail sign-in isn't available yet. Please ask us and we will set it right.",
       });
     }
     return Response.redirect(u, 302);
@@ -1673,14 +1674,14 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       // owner saw "Gmail sign-in didn't finish. Try again."
       const r = await handleExtraOAuthCallback(code, state);
       const dest = r.ok
-        ? `${base}/?tab=inboxes&google=connected`
-        : `${base}/?tab=inboxes&google=error`;
+        ? `${base}/?tab=you&google=connected`
+        : `${base}/?tab=you&google=error`;
       return Response.redirect(dest, 302);
     }
     const r = await handleOAuthCallback(code, state);
     const dest = r.ok
-      ? `${base}/?tab=connected&gmail=connected`
-      : `${base}/?tab=connected&gmail=error`;
+      ? `${base}/?tab=you&gmail=connected`
+      : `${base}/?tab=you&gmail=error`;
     return Response.redirect(dest, 302);
   }
 
@@ -1708,7 +1709,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         ok: false,
         error: "google_not_configured",
         message:
-          "Google sign-in isn't set up on this server yet, so downloads can't check accounts. Try again later.",
+          "Google sign-in isn't available yet, so downloads can't check accounts. Please ask us and we will set it right.",
       });
     }
     return Response.redirect(u, 302);
@@ -1749,7 +1750,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         ok: false,
         error: "google_not_configured",
         message:
-          "Google sign-in isn't set up on this server yet. It needs a Google OAuth client (client ID, secret, and redirect).",
+          "Google sign-in isn't available yet. Please ask us and we will set it right.",
       });
     }
     return Response.redirect(u, 302);
@@ -1801,7 +1802,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     if (!token) {
       return decisionPage(
         "Invalid link",
-        "That unsubscribe link is missing its token. If you got it from an email, try opening it again from the email itself.",
+        "That unsubscribe link is incomplete. If you got it from an email, try opening it again from the email itself.",
       );
     }
     const ok = unsubscribeNewsletter(token);
@@ -1812,7 +1813,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         )
       : decisionPage(
           "Invalid link",
-          "That unsubscribe link doesn't match any subscription. You're already unsubscribed, or the link is out of date.",
+          "That unsubscribe link doesn't match anything we have. You're already unsubscribed, or the link is out of date.",
         );
   }
 
@@ -1851,7 +1852,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         ok: false,
         error: "google_not_configured",
         message:
-          "Calendar and Drive sign-in isn't set up on this server yet. It needs a Google OAuth client (client ID, secret, and redirect).",
+          "Calendar and Drive sign-in isn't available yet. Please ask us and we will set it right.",
       });
     }
     return Response.redirect(u, 302);
@@ -1866,8 +1867,8 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const r = await handleExtraOAuthCallback(code, state);
     const base = config.appUrl || "";
     const dest = r.ok
-      ? `${base}/?tab=connected&google=connected`
-      : `${base}/?tab=connected&google=error`;
+      ? `${base}/?tab=you&google=connected`
+      : `${base}/?tab=you&google=error`;
     return Response.redirect(dest, 302);
   }
 
@@ -2027,7 +2028,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         ok: false,
         error: "microsoft_not_configured",
         message:
-          "Outlook sign-in isn't set up on this server yet. It needs a Microsoft OAuth client (client ID, secret, and redirect).",
+          "Outlook sign-in isn't available yet. Please ask us and we will set it right.",
       });
     }
     return Response.redirect(u, 302);
@@ -2041,8 +2042,8 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const r = await outlookHandleOAuthCallback(code, state);
     const base = config.appUrl || "";
     const dest = r.ok
-      ? `${base}/?tab=connected&outlook=connected`
-      : `${base}/?tab=connected&outlook=error`;
+      ? `${base}/?tab=you&outlook=connected`
+      : `${base}/?tab=you&outlook=error`;
     return Response.redirect(dest, 302);
   }
 
@@ -2106,7 +2107,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
           label: c.label,
           title: imapLabelTitle(c.label, c.email),
           provider: c.provider,
-          providerName: provider ? provider.name : "IMAP",
+          providerName: provider ? provider.name : "Mailbox",
           webmail: provider ? provider.webmail : null,
           connected: r.connected,
           email: r.email || c.email,
