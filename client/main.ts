@@ -127,6 +127,33 @@ async function loadPinnedFaces(): Promise<void> {
   const r = await api.pinned();
   if (r && r.ok && Array.isArray(r.pinned)) pinnedFaces = r.pinned;
 }
+// Recent activity: the names of this account's conversations, most
+// recently active first. It only orders the Faces wall — nothing
+// new is drawn on a tile (Dec 10, 2026 declutter: one portrait, one
+// name, one line).
+let threadActivityNames: string[] = [];
+
+async function loadThreadActivity(): Promise<void> {
+  const r = await api.threadActivity();
+  if (r && r.ok && Array.isArray(r.activity))
+    threadActivityNames = r.activity.map((x: any) => String(x.name || "")).filter(Boolean);
+}
+// Pinned Faces first, as before; inside each group the most
+// recently active first; a Face never talked with keeps its roster
+// place after the ones with a conversation. The sort is stable, so
+// equal Faces never shuffle between renders.
+function byPinThenActivity<T extends { name: string }>(faces: T[]): T[] {
+  const rank = new Map(threadActivityNames.map((n, i) => [n, i]));
+  return [...faces].sort((a, b) => {
+    const pin = Number(isPinnedFace(b.name)) - Number(isPinnedFace(a.name));
+    if (pin) return pin;
+    const ra = rank.get(a.name), rb = rank.get(b.name);
+    if (ra === undefined && rb === undefined) return 0;
+    if (ra === undefined) return 1;
+    if (rb === undefined) return -1;
+    return ra - rb;
+  });
+}
 let threadNote = "";
 
 async function loadThreadNote(name: string): Promise<void> {
@@ -1194,7 +1221,7 @@ function faceTile(name: string, isAtom: boolean, owned: boolean, direct = owned)
 }
 function faceWall(ownedOnly: boolean): string {
   if (ownedOnly) {
-    const faces = [...chatableFaces()].sort((a,b)=>Number(isPinnedFace(b.name))-Number(isPinnedFace(a.name)));
+    const faces = byPinThenActivity(chatableFaces());
     return `<div class="face-wall">${faces.map(f=>faceTile(f.name,f.isAtom,true)).join("")}</div>`;
   }
   const personal = sideOrDefault() === "personal";
@@ -3618,6 +3645,7 @@ async function refreshState(): Promise<boolean> {
     state = r;
     stateFailed = false;
     await loadPinnedFaces();
+    await loadThreadActivity();
     await loadThreadNotesList();
     await loadThreadTitlesList();
     await loadThreadTagsList();
@@ -3923,6 +3951,11 @@ document.addEventListener("click", async (e) => {
       // Ending a call leaves the thread; the call screen is chat-only.
       if (callPhotonName) endCall();
       if (tab === "you") loadYou().then(render);
+      // The wall lands at once, then takes its fresh order: a message
+      // sent or received since the last look must not leave the Faces
+      // standing in yesterday's order (content instant, no polling).
+      if (tab === "chat")
+        loadThreadActivity().then(() => { if (tab === "chat" && !activePhoton) render(); });
       render();
       // A new place starts at its top: the last tab's scroll depth
       // must not carry over (a switch used to land mid-page).
@@ -4305,6 +4338,10 @@ document.addEventListener("click", async (e) => {
     customizePhoton = null;
     dayOpen = false;
     render();
+    // The conversation just left may be the most recent one now:
+    // reload the order behind the wall already on screen, and
+    // re-render only if the owner is still standing at it.
+    loadThreadActivity().then(() => { if (tab === "chat" && !activePhoton) render(); });
   } else if (action === "pin-face") {
     const name = t.dataset.photon || "";
     if (name) {

@@ -214,7 +214,7 @@ try {
   );
   check(
     "client: Faces sorts pinned first and badges the tile (Dec 10 redesign)",
-    main.includes("Number(isPinnedFace(b.name))-Number(isPinnedFace(a.name))") && main.includes('face-tile-pin">Pinned</span>'),
+    main.includes("byPinThenActivity(chatableFaces())") && main.includes("Number(isPinnedFace(b.name)) - Number(isPinnedFace(a.name))") && main.includes('face-tile-pin">Pinned</span>'),
   );
   check(
     "client: pinned state is loaded with state and with the thread",

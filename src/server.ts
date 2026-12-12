@@ -13,6 +13,7 @@ import {
   getThread,
   searchMessages,
   listExportThreads,
+  listThreadActivity,
   addMessage,
   deleteThread,
   pinFace,
@@ -1151,6 +1152,21 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const accountId = accountIdFrom(req, {});
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
     return json({ ok: true, starred: listStarredMessages(accountId) });
+  }
+
+  // GET /api/threads/activity — this account's conversations, most
+  // recently active first, so the Faces wall can put the people the
+  // owner is actually talking with first. Mounted BEFORE
+  // /api/threads/:name for the same reason as notes above. Names,
+  // times and counts only; a name that is no longer a Face is left
+  // out, exactly as the export leaves it out.
+  if (path === "/api/threads/activity" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({
+      ok: true,
+      activity: listThreadActivity(accountId).filter((x) => isChatName(x.name)),
+    });
   }
 
   // GET /api/threads/:name — a Photon or an Atom name; the thread store
@@ -2459,6 +2475,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       referralCredits: listReferralCredits(accountId),
       customizations: getCustomizations(accountId),
       pinnedFaces: listPinnedFaces(accountId),
+      threadActivity: listThreadActivity(accountId).filter((x) => isChatName(x.name)),
       threadNotes: listThreadNotes(accountId),
       threadTitles: listThreadTitles(accountId),
       novaSettings: getNovaSettings(accountId),

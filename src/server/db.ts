@@ -871,6 +871,29 @@ export function listExportThreads(accountId: string): { photon: string; messageC
   return rows.map((r) => ({ photon: r.photon, messageCount: r.n }));
 }
 
+// Recent activity: every conversation holding at least one message,
+// most recently active first. Activity is the newest message in
+// either direction, so a Face that wrote first (a proactive
+// message) rises the same way one the owner just wrote to does.
+// Ordered by that message's id, not its timestamp text, so two
+// messages in the same instant still order the way they landed.
+// Names and times only — no message words leave through this list.
+export function listThreadActivity(
+  accountId: string,
+): { name: string; last_at: string; messageCount: number }[] {
+  const rows = db
+    .query(
+      `SELECT m.photon AS name, m.created_at AS last_at, t.n AS n
+       FROM messages m
+       JOIN (SELECT photon, MAX(id) AS last_id, COUNT(*) AS n
+             FROM messages WHERE account_id = ? GROUP BY photon) t
+         ON t.last_id = m.id
+       ORDER BY m.id DESC`,
+    )
+    .all(accountId) as any[];
+  return rows.map((r) => ({ name: r.name, last_at: r.last_at, messageCount: r.n }));
+}
+
 export function addMessage(
   accountId: string,
   photon: string,

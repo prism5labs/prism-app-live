@@ -121,6 +121,10 @@ export const api = {
   threadExportUrl: (photon: string) =>
     `/api/threads/${encodeURIComponent(photon)}/export?accountId=${encodeURIComponent(getAccountId())}`,
   pinned: () => req(`/api/pinned?accountId=${encodeURIComponent(getAccountId())}`),
+  // Conversations most recently active first — the order behind the
+  // Faces wall. Names, times and counts only.
+  threadActivity: () =>
+    req(`/api/threads/activity?accountId=${encodeURIComponent(getAccountId())}`),
   pin: (photon: string) =>
     req(`/api/threads/${encodeURIComponent(photon)}/pin`, {
       method: "POST",
