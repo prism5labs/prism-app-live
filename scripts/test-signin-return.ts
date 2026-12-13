@@ -167,8 +167,8 @@ try {
     pageOkText.includes("display-mode: standalone"),
   );
   check(
-    "return page (ok) tells the owner the home-screen icon works too",
-    pageOkText.includes("home screen"),
+    "return page (ok) tells the owner the browser works too",
+    pageOkText.includes("in your browser"),
   );
 
   const pageNoSession = await fetch(`${BASE}/oauth-return?status=ok`);

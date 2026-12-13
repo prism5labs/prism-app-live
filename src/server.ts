@@ -199,6 +199,8 @@ import {
   takeSigninStart,
   recordDownloadIntent,
   takeDownloadIntent,
+  recordAppOAuthStart,
+  takeAppOAuthStart,
   authStatus,
   getPerk,
   getBackstories,
@@ -311,55 +313,53 @@ function decisionPage(title: string, line: string): Response {
 // installed app (display-mode standalone), it continues on its own
 // with no tap. The page is self-contained on purpose: it must work in
 // a bare tab with no app code loaded.
-// The gated website downloads: slug -> file in the private
-// downloads/ directory (never served statically). See the
-// /api/download routes below.
-// Only real, self-contained shells are downloadable (Dec 13, 2026).
-// Prism and Supernova's old APKs were Chrome-dependent TWAs — the
-// "Chrome is blocked" trap on Fire tablets — so their slugs are
-// retired below and both are web apps. Nova serves her own Android
-// download now (Dec 13, 2026), behind a Nova account on Nova's own
-// origin, so Prism no longer holds her APK or asks for a Prism
-// sign-in: her old slugs here only redirect there (see below).
-// Loremaster's real shell stays as a non-surfaced gated path only;
-// no Labs surface links it.
-const DOWNLOAD_APPS: Record<string, string> = {
-  loremaster: "loremaster.apk",
-};
-
-const DOWNLOAD_APP_NAMES: Record<string, string> = {
-  loremaster: "Loremaster",
-};
-
-// Where Nova's download lives now. The old Prism routes
-// (/api/download/start?app=nova and /api/download/nova) 302 here so
-// old bookmarks and links still land on the download, where Nova
-// asks for her own signed-in account. The redirect is the bare URL:
-// no Prism session token or other query rides along.
+// Prism's own Android shell (Dec 13, 2026). The APK lives in the
+// private downloads/ directory, outside public/; serveStatic only
+// reads public/, so GET /api/download/android behind a signed-in
+// Prism account is the one way to its bytes. It is a simple native
+// WebView shell around this same web app — no Chrome, Custom Tab, or
+// TWA — and it needs a connection. Nova and Supernova serve their own
+// downloads on their own origins; old slugs here only redirect to the
+// bare fixed URLs below, never carrying a Prism token or query.
+// Loremaster is not a Labs surface and has no route or file here.
+const PRISM_ANDROID_APK = join(import.meta.dir, "..", "downloads", "prism.apk");
 const NOVA_DOWNLOAD_URL = "https://nova.prism5labs.com/api/download/android";
+const SUPERNOVA_DOWNLOAD_URL = "https://supernova.prism5labs.com/api/download/android";
 
-const RETIRED_WEB_APPS: Record<string, { name: string; url: string }> = {
-  prism: { name: "Prism 5", url: "https://app.prism5labs.com" },
-  supernova: { name: "Supernova", url: "https://supernova.prism5labs.com" },
-};
-
-function retiredDownloadPage(app: string): Response {
-  const r = RETIRED_WEB_APPS[app];
-  return new Response(
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${r.name} is a web app</title><style>body{font-family:Georgia,serif;background:#FFF3DC;color:#0F5257;text-align:center;padding:48px 20px}h1{font-size:28px}p{font-size:17px;line-height:1.5;max-width:440px;margin:0 auto}a.btn{display:inline-block;margin-top:28px;padding:16px 36px;background:#D62828;color:#FFF3DC;font-size:20px;text-decoration:none;border-radius:999px}</style></head><body><h1>${r.name} is a web app</h1><p>There is no Android download for it. Open it in your browser; add it to your home screen where your phone browser offers that, or on an Amazon Fire tablet bookmark it or pin it to Silk's Home page. An old icon that says Chrome is blocked should be removed from the device.</p><a class="btn" href="${r.url}">Open ${r.name}</a></body></html>`,
-    { status: 410, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
-  );
+// The server-chosen Prism origin for an Android OAuth hand-back. The
+// shell starts OAuth on app.prism5labs.com, while the registered
+// callback may land on Render, so the start origin is recorded. It is
+// derived only from the request host (loopback in tests), never from
+// a query parameter, and the return path is always fixed.
+function appOriginFor(req: Request): string {
+  const url = new URL(req.url);
+  if (url.hostname === "app.prism5labs.com") return "https://app.prism5labs.com";
+  if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return url.origin;
+  return "https://app.prism5labs.com";
 }
 
-// The page a bare or stale download link lands on: no file, just the
-// way in. Self-contained like the OAuth return page — it must work in
-// a bare tab with no app code loaded.
-function downloadSigninPage(app: string): Response {
-  const name = DOWNLOAD_APP_NAMES[app] || "the app";
-  const start = `/api/download/start?app=${encodeURIComponent(app)}`;
+function noteAppOAuthStart(req: Request, url: URL, accountId: string): void {
+  if (url.searchParams.get("app") === "1") recordAppOAuthStart(accountId, appOriginFor(req));
+}
+
+// Fallback when the verified App Link does not fire by itself: one tap
+// on the same path-scoped URL. The one-time code is not consumed here;
+// only the Prism client spends it after /auth/exchange.
+function appReturnPage(url: URL): Response {
+  const code = url.searchParams.get("code") || "";
+  const failed = url.searchParams.get("status") === "error";
+  const target = code
+    ? `/auth/app-return?code=${encodeURIComponent(code)}`
+    : `/auth/app-return?status=${failed ? "error" : "ok"}`;
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const title = failed ? "That didn't finish" : "You're signed in";
+  const line = failed
+    ? "Tap below to return to the Prism 5 app and try again."
+    : "Tap below to return to the Prism 5 app.";
   return new Response(
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to download</title><style>body{font-family:Georgia,serif;background:#FFF3DC;color:#0F5257;text-align:center;padding:48px 20px}h1{font-size:28px}p{font-size:17px;line-height:1.5;max-width:420px;margin:0 auto}a.btn{display:inline-block;margin-top:28px;padding:16px 36px;background:#D62828;color:#FFF3DC;font-size:20px;text-decoration:none;border-radius:12px}</style></head><body><h1>Sign in to download ${name}</h1><p>Downloads are for account holders. Sign in with Google — or create your free account on the same step — and the download starts right after.</p><a class="btn" href="${start}">Sign in and download</a></body></html>`,
-    { status: 401, headers: { "content-type": "text/html; charset=utf-8" } },
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font-family:Georgia,serif;background:#FFF3DC;color:#0F5257;text-align:center;padding:48px 20px}h1{font-size:28px}p{font-size:17px;line-height:1.5;max-width:420px;margin:0 auto}a.btn{display:inline-block;margin-top:28px;padding:16px 36px;background:#D62828;color:#FFF3DC;font-size:20px;text-decoration:none;border-radius:999px}</style></head><body><h1>${title}</h1><p>${line}</p><a class="btn" href="${esc(target)}">Return to Prism 5</a></body></html>`,
+    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
   );
 }
 
@@ -1665,6 +1665,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const label = url.searchParams.get("label") || "";
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
     if (!isValidGmailLabel(label)) return bad("bad label", 400);
+    noteAppOAuthStart(req, url, accountId);
     const u = authUrl(accountId, label as GmailLabel);
     if (!u) {
       return json({
@@ -1721,14 +1722,26 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       // Send the browser straight to the file route carrying the
       // one-time session token; the route spends it and serves the
       // APK. No intent, no steering — ordinary sign-ins never see this.
+      const appOrigin = takeAppOAuthStart(deviceAccountId);
       if (r.ok) {
+        // Allowlisted key only: the one download intent Prism records
+        // is the exact word "android", mapped here to a fixed path.
         const dlApp = takeDownloadIntent(deviceAccountId);
-        if (dlApp) {
+        if (dlApp === "android") {
           return Response.redirect(
-            `${base}/api/download/${dlApp}?session=${encodeURIComponent(r.sessionToken)}`,
+            `${base}/api/download/android?session=${encodeURIComponent(r.sessionToken)}`,
             302,
           );
         }
+      }
+      if (appOrigin) {
+        takeSigninStart(deviceAccountId);
+        return Response.redirect(
+          r.ok
+            ? `${appOrigin}/auth/app-return?code=${encodeURIComponent(r.sessionToken)}`
+            : `${appOrigin}/auth/app-return?status=error`,
+          302,
+        );
       }
       const startOrigin = takeSigninStart(deviceAccountId);
       if (startOrigin) {
@@ -1749,78 +1762,87 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       // handleOAuthCallback, which rejected it as bad_state and the
       // owner saw "Gmail sign-in didn't finish. Try again."
       const r = await handleExtraOAuthCallback(code, state);
+      const appOrigin = takeAppOAuthStart(state.split(":")[0] || "");
+      if (appOrigin) return Response.redirect(`${appOrigin}/auth/app-return?status=${r.ok ? "ok" : "error"}`, 302);
       const dest = r.ok
         ? `${base}/?tab=you&google=connected`
         : `${base}/?tab=you&google=error`;
       return Response.redirect(dest, 302);
     }
     const r = await handleOAuthCallback(code, state);
+    const appOrigin = takeAppOAuthStart(state.split(":")[0] || "");
+    if (appOrigin) return Response.redirect(`${appOrigin}/auth/app-return?status=${r.ok ? "ok" : "error"}`, 302);
     const dest = r.ok
       ? `${base}/?tab=you&gmail=connected`
       : `${base}/?tab=you&gmail=error`;
     return Response.redirect(dest, 302);
   }
 
-  // --- Website app downloads, gated by account (Nov 28, 2026) ---
-  // Neil's order: "you have to create an account in order to
-  // download." The APKs live in this service's private downloads/
-  // directory — not in public/, and no longer on the static website —
-  // so no anonymous route to the bytes exists. The website's Download
-  // button lands on /api/download/start, which mints a throwaway
-  // device account id, records the intent, and rides the ordinary
-  // Google sign-in (which creates or links the account). The sign-in
-  // callback sees the intent and redirects to /api/download/<app>
-  // carrying the one-time session token; that route spends the
-  // token, confirms the account is Google-linked, and serves the
-  // file once. A bare hit on the file route gets a sign-in page.
-  // Dec 13, 2026: that gated flow now covers only the slugs left in
-  // DOWNLOAD_APPS — Nova's old routes redirect to Nova's own
-  // download, and Prism/Supernova answer the 410 web-app page.
-  if (path === "/api/download/start" && method === "GET") {
-    const app = (url.searchParams.get("app") || "").toLowerCase();
-    // Nova moved home (Dec 13, 2026): no Prism sign-in, no intent —
-    // straight to Nova's own download, which checks her own account.
-    if (app === "nova") return Response.redirect(NOVA_DOWNLOAD_URL, 302);
-    if (RETIRED_WEB_APPS[app]) return retiredDownloadPage(app);
-    if (!DOWNLOAD_APPS[app]) return bad("unknown app", 400);
-    const accountId = `dl${crypto.randomUUID().replace(/-/g, "")}`;
-    getOrCreateAccount(accountId);
-    recordDownloadIntent(accountId, app);
-    const u = authUrlSignin(accountId);
-    if (!u) {
-      return json({
-        ok: false,
-        error: "google_not_configured",
-        message:
-          "Google sign-in isn't available yet, so downloads can't check accounts. Please ask us and we will set it right.",
-      });
-    }
-    return Response.redirect(u, 302);
-  }
-
-  if (path.startsWith("/api/download/") && method === "GET") {
-    const app = path.slice("/api/download/".length).toLowerCase();
-    // Nova moved home (Dec 13, 2026): never bytes, never a Prism
-    // sign-in, and a stale ?session= on an old link is neither spent
-    // nor forwarded — the redirect is the bare Nova URL.
-    if (app === "nova") return Response.redirect(NOVA_DOWNLOAD_URL, 302);
-    if (RETIRED_WEB_APPS[app]) return retiredDownloadPage(app);
-    const file = DOWNLOAD_APPS[app];
-    if (!file) return bad("unknown app", 400);
+  // --- Prism's Android download, gated by her own account ---
+  // Neil's order stands: an account is required to download. A
+  // signed-in browser presents the HttpOnly account cookie Prism
+  // minted on /api/state; someone signed out rides Prism's ordinary
+  // Google sign-in with only the allowlisted "android" intent key
+  // (never a redirect URL) and lands back here with Prism's existing
+  // one-time session token, which is spent once and must belong to a
+  // Google-linked account. No entitlement is added or weakened: the
+  // app inside the shell keeps its own paywalls.
+  if (path === "/api/download/android" && method === "GET") {
     const token = url.searchParams.get("session") || "";
-    const exchanged = token ? exchangeSigninSession(token) : null;
-    if (!exchanged || !authStatus(exchanged.accountId).signedIn) {
-      return downloadSigninPage(app);
+    let accountId = "";
+    if (token) {
+      const exchanged = exchangeSigninSession(token);
+      if (!exchanged || !authStatus(exchanged.accountId).signedIn) {
+        return json({ ok: false, error: "not_signed_in" }, 401);
+      }
+      accountId = exchanged.accountId;
+    } else {
+      const cookieId = cookieValue(req, ACCOUNT_COOKIE).trim();
+      if (isValidAccountId(cookieId) && authStatus(cookieId).signedIn) accountId = cookieId;
     }
-    const f = Bun.file(`${import.meta.dir}/../downloads/${file}`);
+    if (!accountId) {
+      if (!googleConfigured()) return json({ ok: false, error: "not_signed_in" }, 401);
+      const dlId = `dl${crypto.randomUUID().replace(/-/g, "")}`;
+      getOrCreateAccount(dlId);
+      recordDownloadIntent(dlId, "android");
+      const u = authUrlSignin(dlId);
+      if (!u) return json({ ok: false, error: "not_signed_in" }, 401);
+      return Response.redirect(u, 302);
+    }
+    const f = Bun.file(PRISM_ANDROID_APK);
     if (!(await f.exists())) return bad("download unavailable", 404);
     return new Response(f, {
       headers: {
         "content-type": "application/vnd.android.package-archive",
-        "content-disposition": `attachment; filename="${file}"`,
+        "content-disposition": 'attachment; filename="prism-v2.apk"',
+        "content-length": String(f.size),
         "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+        "set-cookie": accountCookieValue(req, accountId),
       },
     });
+  }
+
+  // Old download links. Fixed bare destinations only: a stale session
+  // or any other query is neither spent nor forwarded.
+  if (path === "/api/download/start" && method === "GET") {
+    const app = (url.searchParams.get("app") || "").toLowerCase();
+    if (app === "nova") return Response.redirect(NOVA_DOWNLOAD_URL, 302);
+    if (app === "supernova") return Response.redirect(SUPERNOVA_DOWNLOAD_URL, 302);
+    if (app === "prism" || app === "android") {
+      return Response.redirect(`${appOriginFor(req)}/api/download/android`, 302);
+    }
+    if (app === "loremaster") return bad("gone", 410);
+    return bad("unknown app", 400);
+  }
+
+  if (path.startsWith("/api/download/") && method === "GET") {
+    const app = path.slice("/api/download/".length).toLowerCase();
+    if (app === "nova") return Response.redirect(NOVA_DOWNLOAD_URL, 302);
+    if (app === "supernova") return Response.redirect(SUPERNOVA_DOWNLOAD_URL, 302);
+    if (app === "prism") return Response.redirect(`${appOriginFor(req)}/api/download/android`, 302);
+    if (app === "loremaster") return bad("gone", 410);
+    return bad("unknown app", 400);
   }
 
   // GET /api/oauth/google/start-signin?accountId — begin an app
@@ -1832,6 +1854,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const accountId = url.searchParams.get("accountId") || "";
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
     recordSigninStart(accountId, url.origin);
+    noteAppOAuthStart(req, url, accountId);
     const u = authUrlSignin(accountId);
     if (!u) {
       return json({
@@ -1934,6 +1957,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
   if (path === "/api/oauth/google/start-extra" && method === "GET") {
     const accountId = url.searchParams.get("accountId") || "";
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    noteAppOAuthStart(req, url, accountId);
     const u = authUrlExtra(accountId);
     if (!u) {
       return json({
@@ -1953,6 +1977,8 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const code = url.searchParams.get("code") || "";
     const state = url.searchParams.get("state") || "";
     const r = await handleExtraOAuthCallback(code, state);
+    const appOrigin = takeAppOAuthStart(state.split(":")[0] || "");
+    if (appOrigin) return Response.redirect(`${appOrigin}/auth/app-return?status=${r.ok ? "ok" : "error"}`, 302);
     const base = config.appUrl || "";
     const dest = r.ok
       ? `${base}/?tab=you&google=connected`
@@ -2110,6 +2136,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const label = url.searchParams.get("label") || "";
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
     if (!isValidOutlookLabel(label)) return bad("bad label", 400);
+    noteAppOAuthStart(req, url, accountId);
     const u = outlookAuthUrl(accountId, label as OutlookLabel);
     if (!u) {
       return json({
@@ -2128,6 +2155,8 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const code = url.searchParams.get("code") || "";
     const state = url.searchParams.get("state") || "";
     const r = await outlookHandleOAuthCallback(code, state);
+    const appOrigin = takeAppOAuthStart(state.split(":")[0] || "");
+    if (appOrigin) return Response.redirect(`${appOrigin}/auth/app-return?status=${r.ok ? "ok" : "error"}`, 302);
     const base = config.appUrl || "";
     const dest = r.ok
       ? `${base}/?tab=you&outlook=connected`
@@ -2940,6 +2969,19 @@ const server = Bun.serve({
       // Not under /api/, and it must not fall through to the SPA shell.
       if (path === "/oauth-return") {
         return oauthReturnPage(url);
+      }
+      // Android shell hand-back. The manifest App Link claims only
+      // /auth/app-return; if it does not fire, this page's tap does.
+      // /auth/exchange consumes nothing itself: it hands the one-time
+      // code to the normal Prism client, which spends it once through
+      // POST /api/auth/session in the WebView's own storage.
+      if (path === "/auth/app-return") return appReturnPage(url);
+      if (path === "/auth/exchange") {
+        const code = url.searchParams.get("code") || "";
+        const dest = code
+          ? `${appOriginFor(req)}/?tab=you&signin=ok&session=${encodeURIComponent(code)}`
+          : `${appOriginFor(req)}/?tab=you&signin=error`;
+        return Response.redirect(dest, 302);
       }
       if (path.startsWith("/api/")) {
         return await handleApi(req, path);

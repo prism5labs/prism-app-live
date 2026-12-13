@@ -70,7 +70,9 @@ check("no machine/DISPENSE in client or CSS", !/machine|DISPENSE|dispense/.test(
 check("no opening video/splash in client, HTML or CSS", !/opening-splash|opening-film|<video/.test(mainTs + html + css));
 const shell = sw.match(/const SHELL = \[([^\]]*)\]/)?.[1] || "";
 check("SW precache has no film/poster", !!shell && !/mp4|webm|splash|poster|opening/.test(shell), shell);
-check("SW cache is prism5-v109", sw.includes('const CACHE = "prism5-v109"'));
+check("SW cache is prism5-v110", sw.includes('const CACHE = "prism5-v110"'));
+check("Android download in You About, truthful", mainTs.includes('About this app') && mainTs.includes('/api/download/android') && mainTs.includes("simple shell") && mainTs.includes("not been tested on Fire") && mainTs.includes("stock Amazon Fire"));
+check("SW never caches auth", sw.includes('startsWith("/auth/")'));
 // Background changes on place change only: no interval anywhere in the
 // client, and the old swap machinery is gone (a simulated minute in jsdom
 // would prove less than the absence of the timer).
@@ -139,7 +141,7 @@ check("background has no timer", !/setInterval|BG_SWAP|startBgInterval|bgInterva
   await w.tap("#card-modal .card-close-btn"); await new Promise((r) => setTimeout(r, 450));
   // You: clean everywhere except Invite's own referral credit
   await w.tap('#nav [data-tab="you"]');
-  check("You rows clean", w.qa("#view .plain-row").length === 8 && gated(w.view()));
+  check("You rows clean", w.qa("#view .plain-row").length === 9 && gated(w.view()));
   await w.tap('[data-action="you-open"][data-view="account"]');
   check("Account clean (no $9/$29/code)", gated(w.view()), w.view().match(/\$\d[^<]*/)?.[0] || "");
   await w.tap('[data-action="you-back"]');

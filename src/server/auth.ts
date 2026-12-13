@@ -111,6 +111,18 @@ CREATE TABLE IF NOT EXISTS download_intents (
   app TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+-- Android app OAuth starts (Dec 13, 2026): the native shell sends
+-- sign-in and connection OAuth to the real browser with app=1. This
+-- short-lived row is only that fixed intent, keyed by the account that
+-- started it, plus the server-validated Prism origin it started on
+-- (the OAuth callback itself lands on the registered Render origin).
+-- The origin is chosen by the server from the request host, never from
+-- a query parameter, and the path is always /auth/app-return.
+CREATE TABLE IF NOT EXISTS app_oauth_starts (
+  device_account_id TEXT PRIMARY KEY,
+  origin TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS account_perks (
   account_id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
@@ -562,6 +574,30 @@ export function takeDownloadIntent(deviceAccountId: string): string | null {
   db.query(`DELETE FROM download_intents WHERE device_account_id = ?`).run(deviceAccountId);
   if (Date.now() - new Date(row.created_at).getTime() > DOWNLOAD_INTENT_TTL_MS) return null;
   return row.app;
+}
+
+const APP_OAUTH_START_TTL_MS = 30 * 60 * 1000;
+
+export function recordAppOAuthStart(deviceAccountId: string, origin: string): void {
+  if (!/^https?:\/\/[^\/]+$/.test(origin)) return;
+  db.query(`DELETE FROM app_oauth_starts WHERE created_at < ?`).run(
+    new Date(Date.now() - APP_OAUTH_START_TTL_MS).toISOString(),
+  );
+  db.query(
+    `INSERT INTO app_oauth_starts (device_account_id, origin, created_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(device_account_id) DO UPDATE SET origin = excluded.origin, created_at = excluded.created_at`,
+  ).run(deviceAccountId, origin, new Date().toISOString());
+}
+
+// Consumed on first read, fresh rows only.
+export function takeAppOAuthStart(deviceAccountId: string): string | null {
+  const row = db
+    .query(`SELECT origin, created_at FROM app_oauth_starts WHERE device_account_id = ?`)
+    .get(deviceAccountId) as { origin: string; created_at: string } | null;
+  if (!row) return null;
+  db.query(`DELETE FROM app_oauth_starts WHERE device_account_id = ?`).run(deviceAccountId);
+  return Date.now() - new Date(row.created_at).getTime() <= APP_OAUTH_START_TTL_MS ? row.origin : null;
 }
 
 export function lookupSigninLink(deviceAccountId: string): string | null {

@@ -3483,6 +3483,19 @@ function renderPurchases(): string {
     }`;
 }
 
+// About this app: the web version and Prism's own Android shell, in
+// one quiet place in You. Truthful and plain — a simple shell around
+// this same app, not an app-store download, and no Fire promises.
+function renderAboutApp(): string {
+  return `<div class="card">
+    <h2>Prism, here and on Android</h2>
+    <p class="fine">Prism is a web app at app.prism5labs.com, and she needs a connection. The Android app is a simple shell around this same web app for Android phones; it is not an app-store download and has not been tested on Fire. On a stock Amazon Fire tablet, open her in Silk and bookmark her or pin her to Silk's Home page — no download is needed.</p>
+    <p class="fine">In the Android app, Google sign-in steps out to your browser for a moment, then comes back. Installing the current app replaces the old Prism shell in place; if an old icon still says Chrome is blocked after that, remove that icon and install again.</p>
+    <div class="row"><a class="btn primary" href="/api/download/android">Download the Android app</a></div>
+    <p class="fine">The download asks for your Prism account first.</p>
+  </div>`;
+}
+
 function renderYou(): string {
   if (youView === "connections") return renderConnected();
   if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
@@ -3492,6 +3505,7 @@ function renderYou(): string {
   if (youView === "reading") return smallScreen("Reading and sound", "you-back", `${readabilityCard()}${soundsCard()}`);
   if (youView === "invite") return smallScreen("Invite", "you-back", renderInvites());
   if (youView === "data") return smallScreen("Your data", "you-back", renderAccountData());
+  if (youView === "about") return smallScreen("About this app", "you-back", renderAboutApp());
   return `<section><h1 class="page-title">You</h1><div class="plain-list">
     ${rowButton("you-open", "connections", "Connections")}
     ${rowButton("you-open", "account", "Account")}
@@ -3501,6 +3515,7 @@ function renderYou(): string {
     ${rowButton("you-open", "reading", "Reading and sound")}
     ${rowButton("you-open", "invite", "Invite")}
     ${rowButton("you-open", "data", "Your data")}
+    ${rowButton("you-open", "about", "About this app")}
   </div></section>`;
 }
 

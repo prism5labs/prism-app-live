@@ -414,7 +414,8 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v109";
+const CACHE = "prism5-v110";
+// v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
 // (nova.prism5labs.com/api/download/android); Prism no longer holds
@@ -465,7 +466,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
-  if (url.pathname.startsWith("/api/") || url.pathname === "/healthz") return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/") || url.pathname.startsWith("/.well-known/") || url.pathname === "/oauth-return" || url.pathname === "/healthz") return;
   // Range requests (media streaming and seeking — the opening
   // film is the app's video now, v74): serve a 206 slice out of
   // the cache when the whole file is cached, so a clip plays from
