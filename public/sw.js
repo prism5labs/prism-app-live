@@ -414,7 +414,12 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v108";
+const CACHE = "prism5-v109";
+// v109 (Dec 13, 2026): server-only change — Nova's old download
+// routes here redirect to Nova's own Android download
+// (nova.prism5labs.com/api/download/android); Prism no longer holds
+// her APK or asks for a Prism sign-in for it. No client change; the
+// bump is the house rule for every build.
 // v108 (Dec 13, 2026): retired Chrome-dependent Prism/Supernova TWA downloads and Prism App Link delegation; web-app/Silk copy. House-rule bump.
 // v97 (Nov 28, 2026): server-only change — the website's app
 // downloads are gated behind Google sign-in (/api/download/*). No

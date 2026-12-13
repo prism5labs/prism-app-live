@@ -317,18 +317,26 @@ function decisionPage(title: string, line: string): Response {
 // Only real, self-contained shells are downloadable (Dec 13, 2026).
 // Prism and Supernova's old APKs were Chrome-dependent TWAs — the
 // "Chrome is blocked" trap on Fire tablets — so their slugs are
-// retired below and both are web apps. Nova's WebView shell stays.
+// retired below and both are web apps. Nova serves her own Android
+// download now (Dec 13, 2026), behind a Nova account on Nova's own
+// origin, so Prism no longer holds her APK or asks for a Prism
+// sign-in: her old slugs here only redirect there (see below).
 // Loremaster's real shell stays as a non-surfaced gated path only;
 // no Labs surface links it.
 const DOWNLOAD_APPS: Record<string, string> = {
-  nova: "nova.apk",
   loremaster: "loremaster.apk",
 };
 
 const DOWNLOAD_APP_NAMES: Record<string, string> = {
-  nova: "Nova",
   loremaster: "Loremaster",
 };
+
+// Where Nova's download lives now. The old Prism routes
+// (/api/download/start?app=nova and /api/download/nova) 302 here so
+// old bookmarks and links still land on the download, where Nova
+// asks for her own signed-in account. The redirect is the bare URL:
+// no Prism session token or other query rides along.
+const NOVA_DOWNLOAD_URL = "https://nova.prism5labs.com/api/download/android";
 
 const RETIRED_WEB_APPS: Record<string, { name: string; url: string }> = {
   prism: { name: "Prism 5", url: "https://app.prism5labs.com" },
@@ -1765,8 +1773,14 @@ async function handleApi(req: Request, path: string): Promise<Response> {
   // carrying the one-time session token; that route spends the
   // token, confirms the account is Google-linked, and serves the
   // file once. A bare hit on the file route gets a sign-in page.
+  // Dec 13, 2026: that gated flow now covers only the slugs left in
+  // DOWNLOAD_APPS — Nova's old routes redirect to Nova's own
+  // download, and Prism/Supernova answer the 410 web-app page.
   if (path === "/api/download/start" && method === "GET") {
     const app = (url.searchParams.get("app") || "").toLowerCase();
+    // Nova moved home (Dec 13, 2026): no Prism sign-in, no intent —
+    // straight to Nova's own download, which checks her own account.
+    if (app === "nova") return Response.redirect(NOVA_DOWNLOAD_URL, 302);
     if (RETIRED_WEB_APPS[app]) return retiredDownloadPage(app);
     if (!DOWNLOAD_APPS[app]) return bad("unknown app", 400);
     const accountId = `dl${crypto.randomUUID().replace(/-/g, "")}`;
@@ -1786,6 +1800,10 @@ async function handleApi(req: Request, path: string): Promise<Response> {
 
   if (path.startsWith("/api/download/") && method === "GET") {
     const app = path.slice("/api/download/".length).toLowerCase();
+    // Nova moved home (Dec 13, 2026): never bytes, never a Prism
+    // sign-in, and a stale ?session= on an old link is neither spent
+    // nor forwarded — the redirect is the bare Nova URL.
+    if (app === "nova") return Response.redirect(NOVA_DOWNLOAD_URL, 302);
     if (RETIRED_WEB_APPS[app]) return retiredDownloadPage(app);
     const file = DOWNLOAD_APPS[app];
     if (!file) return bad("unknown app", 400);
