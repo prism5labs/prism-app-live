@@ -118,6 +118,16 @@ try {
   // The token is one-time: reuse is refused.
   const reuse = await fetch(`${BASE}/api/download/nova?session=${tokenLinked}`, { redirect: "manual" });
   check("session token is one-time", reuse.status === 401, `status ${reuse.status}`);
+  // Retired Chrome-dependent TWAs: no bytes, honest web-app page.
+  for (const app of ["prism", "supernova"]) {
+    const r = await fetch(`${BASE}/api/download/${app}`, { redirect: "manual" });
+    const body = await r.text();
+    check(`${app} download retired`, r.status === 410 && body.includes("web app") && body.includes("Silk"), `status ${r.status}`);
+    const st = await fetch(`${BASE}/api/download/start?app=${app}`, { redirect: "manual" });
+    check(`${app} start retired`, st.status === 410, `status ${st.status}`);
+  }
+  const links = await fetch(`${BASE}/.well-known/assetlinks.json`);
+  check("assetlinks delegates nothing", links.status === 200 && (await links.text()).trim() === "[]");
 } finally {
   server.kill();
 }

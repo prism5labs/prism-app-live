@@ -314,19 +314,34 @@ function decisionPage(title: string, line: string): Response {
 // The gated website downloads: slug -> file in the private
 // downloads/ directory (never served statically). See the
 // /api/download routes below.
+// Only real, self-contained shells are downloadable (Dec 13, 2026).
+// Prism and Supernova's old APKs were Chrome-dependent TWAs — the
+// "Chrome is blocked" trap on Fire tablets — so their slugs are
+// retired below and both are web apps. Nova's WebView shell stays.
+// Loremaster's real shell stays as a non-surfaced gated path only;
+// no Labs surface links it.
 const DOWNLOAD_APPS: Record<string, string> = {
-  prism: "prism.apk",
   nova: "nova.apk",
-  supernova: "supernova.apk",
   loremaster: "loremaster.apk",
 };
 
 const DOWNLOAD_APP_NAMES: Record<string, string> = {
-  prism: "Prism 5",
   nova: "Nova",
-  supernova: "Supernova",
   loremaster: "Loremaster",
 };
+
+const RETIRED_WEB_APPS: Record<string, { name: string; url: string }> = {
+  prism: { name: "Prism 5", url: "https://app.prism5labs.com" },
+  supernova: { name: "Supernova", url: "https://supernova.prism5labs.com" },
+};
+
+function retiredDownloadPage(app: string): Response {
+  const r = RETIRED_WEB_APPS[app];
+  return new Response(
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${r.name} is a web app</title><style>body{font-family:Georgia,serif;background:#FFF3DC;color:#0F5257;text-align:center;padding:48px 20px}h1{font-size:28px}p{font-size:17px;line-height:1.5;max-width:440px;margin:0 auto}a.btn{display:inline-block;margin-top:28px;padding:16px 36px;background:#D62828;color:#FFF3DC;font-size:20px;text-decoration:none;border-radius:999px}</style></head><body><h1>${r.name} is a web app</h1><p>There is no Android download for it. Open it in your browser; add it to your home screen where your phone browser offers that, or on an Amazon Fire tablet bookmark it or pin it to Silk's Home page. An old icon that says Chrome is blocked should be removed from the device.</p><a class="btn" href="${r.url}">Open ${r.name}</a></body></html>`,
+    { status: 410, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
+  );
+}
 
 // The page a bare or stale download link lands on: no file, just the
 // way in. Self-contained like the OAuth return page — it must work in
@@ -348,7 +363,7 @@ function oauthReturnPage(url: URL): Response {
     : "/?tab=you";
   const title = ok ? "You're signed in" : "Sign-in didn't finish";
   const line = ok
-    ? "Tap below to open Prism 5. If the app doesn't open, tap the Prism 5 icon on your home screen — you're signed in."
+    ? "Tap below to open Prism 5. If the app doesn't open, reopen Prism 5 in your browser — you're signed in."
     : "Tap below to try again.";
   const button = ok ? "Open Prism 5" : "Try again";
   const esc = (s: string) =>
@@ -1752,6 +1767,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
   // file once. A bare hit on the file route gets a sign-in page.
   if (path === "/api/download/start" && method === "GET") {
     const app = (url.searchParams.get("app") || "").toLowerCase();
+    if (RETIRED_WEB_APPS[app]) return retiredDownloadPage(app);
     if (!DOWNLOAD_APPS[app]) return bad("unknown app", 400);
     const accountId = `dl${crypto.randomUUID().replace(/-/g, "")}`;
     getOrCreateAccount(accountId);
@@ -1770,6 +1786,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
 
   if (path.startsWith("/api/download/") && method === "GET") {
     const app = path.slice("/api/download/".length).toLowerCase();
+    if (RETIRED_WEB_APPS[app]) return retiredDownloadPage(app);
     const file = DOWNLOAD_APPS[app];
     if (!file) return bad("unknown app", 400);
     const token = url.searchParams.get("session") || "";

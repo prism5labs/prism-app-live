@@ -70,7 +70,7 @@ check("no machine/DISPENSE in client or CSS", !/machine|DISPENSE|dispense/.test(
 check("no opening video/splash in client, HTML or CSS", !/opening-splash|opening-film|<video/.test(mainTs + html + css));
 const shell = sw.match(/const SHELL = \[([^\]]*)\]/)?.[1] || "";
 check("SW precache has no film/poster", !!shell && !/mp4|webm|splash|poster|opening/.test(shell), shell);
-check("SW cache is prism5-v107", sw.includes('const CACHE = "prism5-v107"'));
+check("SW cache is prism5-v108", sw.includes('const CACHE = "prism5-v108"'));
 // Background changes on place change only: no interval anywhere in the
 // client, and the old swap machinery is gone (a simulated minute in jsdom
 // would prove less than the absence of the timer).
