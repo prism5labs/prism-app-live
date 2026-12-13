@@ -157,21 +157,33 @@ function byPinThenActivity<T extends { name: string }>(faces: T[]): T[] {
 // Unread counts per Face, for the badges on the Faces wall: only
 // conversations holding assistant messages the owner has not seen.
 let threadUnreadList: { name: string; count: number }[] = [];
+// The same conversations with their newest unseen line, for the
+// unread list inside the Faces overflow. One request fills both.
+let unreadConversations: { name: string; count: number; snippet: string; created_at: string }[] = [];
+let markAllReadArmed = false;
+let facesMoreOpen = false;
 
 function unreadForName(name: string): number {
   return threadUnreadList.find((x) => x.name === name)?.count || 0;
 }
 
 async function loadThreadUnread(): Promise<void> {
-  const r = await api.threadUnread();
-  if (r && r.ok && Array.isArray(r.unread)) threadUnreadList = r.unread;
+  const r = await api.threadUnreadList();
+  if (r && r.ok && Array.isArray(r.conversations)) {
+    unreadConversations = r.conversations;
+    threadUnreadList = r.conversations.map((x: any) => ({ name: x.name, count: x.count }));
+    if (!unreadConversations.length) markAllReadArmed = false;
+  }
 }
 
 // Opening (or finishing a reply in) a conversation is seeing it:
 // the server moves the marker and answers with what is still unread.
 async function markThreadSeen(name: string): Promise<void> {
   const r = await api.markThreadRead(name);
-  if (r && r.ok && Array.isArray(r.unread)) threadUnreadList = r.unread;
+  if (r && r.ok && Array.isArray(r.unread)) {
+    threadUnreadList = r.unread;
+    unreadConversations = unreadConversations.filter((x) => x.name !== name);
+  }
 }
 let threadNote = "";
 
@@ -1316,6 +1328,26 @@ function renderChatFront(): string {
               (r: any) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(r.photon || ""))}"><span class="inbox-subject">${esc(displayTitleForName(String(r.photon || "")))}</span><span class="inbox-snippet">${esc(String(r.snippet || ""))}</span><span class="inbox-meta">${esc(r.role === "user" ? "You" : r.role === "note" ? "Your note" : labelForName(String(r.photon || "")))} · ${esc(fmtWhen(String(r.created_at || "")))}</span></button>`,
             )
             .join("");
+  // The unread list: who wrote while the owner was away, their
+  // newest unseen line, one tap into the conversation — and, for
+  // the owner who has caught up elsewhere, one confirmed tap to
+  // clear every badge. It lives in the overflow, never on the wall,
+  // and simply is not there when nothing is unread.
+  const unreadTotal = unreadConversations.reduce((n, x) => n + x.count, 0);
+  const unreadHtml = unreadConversations.length
+    ? `<div class="card" id="unread-conversations">
+        <h3>Unread</h3>
+        ${unreadConversations
+          .map(
+            (u) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(u.name || ""))}"><span class="inbox-subject">${esc(displayTitleForName(String(u.name || "")))}</span><span class="inbox-snippet">${esc(String(u.snippet || ""))}</span><span class="inbox-meta">${u.count} unread ${u.count === 1 ? "message" : "messages"} · ${esc(fmtWhen(String(u.created_at || "")))}</span></button>`,
+          )
+          .join("")}
+        ${markAllReadArmed
+          ? `<p class="fine">Mark all ${unreadTotal} unread ${unreadTotal === 1 ? "message" : "messages"} read? The conversations stay exactly as they are — only the badges clear.</p>
+             <div class="row"><button class="btn primary" data-action="mark-all-read-confirm">Yes, mark all read</button><button class="btn" data-action="mark-all-read-cancel">Keep the badges</button></div>`
+          : `<div class="row"><button class="btn" data-action="mark-all-read-arm">Mark all read</button></div>`}
+      </div>`
+    : "";
   const searchHtml = `
     <div class="card" id="conversation-search">
       <h3>Search your conversations</h3>
@@ -1327,12 +1359,12 @@ function renderChatFront(): string {
       ${searchResultsHtml}
       <p class="fine"><a href="${esc(api.exportAllUrl())}" download>Export all conversations</a> — one Markdown file with every conversation you hold.</p>
     </div>`;
-  const moreOpen = !!conversationSearchQuery;
-  const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${searchHtml}${notesHtml}${starredHtml}${tagsHtml}</div></div></div>`;
+  const moreOpen = facesMoreOpen || !!conversationSearchQuery;
+  const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${unreadHtml}${searchHtml}${notesHtml}${starredHtml}${tagsHtml}</div></div></div>`;
   const googleOffer = mine.length && googleConnectionState() === "not-connected"
     ? `<button class="plain-row quiet-offer" data-action="goto-connections"><span>Connect Google<small>So your Face can help with mail and calendar</small></span><span>›</span></button>` : "";
   return `<section class="front faces-front">
-    <div class="faces-head"><h1 class="page-title">Faces</h1><button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Search, notes, starred and tags">···</button></div>
+    <div class="faces-head"><h1 class="page-title">Faces</h1><button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Unread, search, notes, starred and tags">···</button></div>
     ${more}
     ${ownsStartMyDay() ? `<button class="day-strip" data-action="day-start"><img src="/brand/gem.jpg" alt=""><span>Start My Day</span></button>` : ""}
     ${mine.length ? faceWall(true) : `<p class="page-lede">Meet them.</p>${faceWall(false)}`}
@@ -3965,7 +3997,10 @@ document.addEventListener("click", async (e) => {
     if (wrap) t.setAttribute("aria-expanded", String(wrap.classList.toggle("open")));
   } else if (action === "faces-more-toggle") {
     const wrap = document.querySelector(".faces-more") as HTMLElement | null;
-    if (wrap) t.setAttribute("aria-expanded", String(wrap.classList.toggle("open")));
+    if (wrap) {
+      facesMoreOpen = wrap.classList.toggle("open");
+      t.setAttribute("aria-expanded", String(facesMoreOpen));
+    }
   } else if (action === "thread-menu-toggle") {
     const wrap = t.closest(".thread-menu") as HTMLElement | null;
     if (wrap) {
@@ -4710,6 +4745,26 @@ document.addEventListener("click", async (e) => {
     const name = t.dataset.photon || "";
     dayOpen = false;
     if (name) openThread(name);
+  } else if (action === "mark-all-read-arm") {
+    markAllReadArmed = true;
+    render();
+  } else if (action === "mark-all-read-cancel") {
+    markAllReadArmed = false;
+    render();
+  } else if (action === "mark-all-read-confirm") {
+    const r = await api.markAllThreadsRead();
+    markAllReadArmed = false;
+    if (r && r.ok) {
+      // Take the server's word for what stands, then refill the
+      // snippets for anything that landed in the meantime.
+      if (Array.isArray(r.unread)) threadUnreadList = r.unread;
+      unreadConversations = [];
+      await loadThreadUnread();
+      toast(r.clearedMessages ? "All caught up — every badge is clear." : "Nothing was unread.");
+    } else {
+      toast("That didn't clear. Try again.", "err");
+    }
+    render();
   } else if (action === "search-clear") {
     conversationSearchQuery = "";
     conversationSearchResults = null;

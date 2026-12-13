@@ -1,4 +1,7 @@
 // Prism 5 service worker.
+// CACHE v111: bumped Dec 13, 2026 for the unread list and mark-all-read
+// inside the Faces overflow (the Dec 13 nightly, staged as v109,
+// rebased onto live v110 and renumbered one step).
 // CACHE v107: bumped Dec 12, 2026 for rounded atomic minimalism.
 // CACHE v106: bumped Dec 12, 2026 for unread conversation badges
 // on the Faces wall (the Dec 11 nightly, shipped on Neil's word
@@ -414,7 +417,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v110";
+const CACHE = "prism5-v111";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

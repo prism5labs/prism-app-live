@@ -202,6 +202,14 @@ export const api = {
   // is opened.
   threadUnread: () =>
     req(`/api/threads/unread?accountId=${encodeURIComponent(getAccountId())}`),
+  // The unread list behind the badges, and clearing the lot.
+  threadUnreadList: () =>
+    req(`/api/threads/unread-list?accountId=${encodeURIComponent(getAccountId())}`),
+  markAllThreadsRead: () =>
+    req("/api/threads/read-all", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
   markThreadRead: (photon: string) =>
     req(`/api/threads/${encodeURIComponent(photon)}/read`, {
       method: "POST",

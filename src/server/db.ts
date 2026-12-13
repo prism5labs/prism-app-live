@@ -1013,6 +1013,86 @@ export function markThreadRead(accountId: string, name: string): number {
   return row.last_read_message_id;
 }
 
+// The unread list behind the badges: one row per conversation with
+// unseen assistant messages, carrying the newest unseen line (as a
+// short snippet, never the whole message) and when it landed, most
+// recent first. The owner's own messages never make a row.
+export type UnreadConversation = {
+  name: string;
+  count: number;
+  snippet: string;
+  created_at: string;
+};
+
+export function listUnreadConversations(accountId: string): UnreadConversation[] {
+  const rows = db
+    .query(
+      `SELECT m.photon AS name, COUNT(*) AS count,
+         (SELECT x.content FROM messages x
+           WHERE x.account_id = m.account_id AND x.photon = m.photon
+             AND x.role = 'assistant' AND x.id > COALESCE(r.last_read_message_id, 0)
+           ORDER BY x.id DESC LIMIT 1) AS content,
+         (SELECT x.created_at FROM messages x
+           WHERE x.account_id = m.account_id AND x.photon = m.photon
+             AND x.role = 'assistant' AND x.id > COALESCE(r.last_read_message_id, 0)
+           ORDER BY x.id DESC LIMIT 1) AS created_at
+       FROM messages m
+       LEFT JOIN thread_reads r ON r.account_id = m.account_id AND r.name = m.photon
+       WHERE m.account_id = ? AND m.role = 'assistant'
+         AND m.id > COALESCE(r.last_read_message_id, 0)
+       GROUP BY m.photon ORDER BY MAX(m.id) DESC`,
+    )
+    .all(accountId) as { name: string; count: number; content: string; created_at: string }[];
+  return rows.map((x) => {
+    const flat = String(x.content || "").replace(/\s+/g, " ").trim();
+    return {
+      name: x.name,
+      count: x.count,
+      snippet: flat.length > 160 ? flat.slice(0, 159).trimEnd() + "…" : flat,
+      created_at: x.created_at,
+    };
+  });
+}
+
+// Mark every unread conversation read in one transaction. Only the
+// names the caller knows are touched (a stale stored name is left
+// alone), and each marker moves only through the newest message
+// that was unread when the transaction read it — a message landing
+// afterwards counts again from one, never swallowed unseen. A
+// marker never moves backward. Returns what was cleared.
+export function markAllThreadsRead(
+  accountId: string,
+  isKnownName: (name: string) => boolean,
+): { conversations: number; messages: number } {
+  const run = db.transaction(() => {
+    const rows = db
+      .query(
+        `SELECT m.photon AS name, COUNT(*) AS count, MAX(m.id) AS newest FROM messages m
+         LEFT JOIN thread_reads r ON r.account_id = m.account_id AND r.name = m.photon
+         WHERE m.account_id = ? AND m.role = 'assistant'
+           AND m.id > COALESCE(r.last_read_message_id, 0)
+         GROUP BY m.photon`,
+      )
+      .all(accountId) as { name: string; count: number; newest: number }[];
+    const now = new Date().toISOString();
+    let conversations = 0;
+    let messages = 0;
+    for (const row of rows) {
+      if (!isKnownName(row.name)) continue;
+      db.query(
+        `INSERT INTO thread_reads (account_id, name, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(account_id, name) DO UPDATE SET
+           last_read_message_id = MAX(thread_reads.last_read_message_id, excluded.last_read_message_id),
+           updated_at = excluded.updated_at`,
+      ).run(accountId, row.name, row.newest, now);
+      conversations++;
+      messages += row.count;
+    }
+    return { conversations, messages };
+  });
+  return run();
+}
+
 // Every read marker this account holds, for the account data export.
 export function listThreadReads(
   accountId: string,

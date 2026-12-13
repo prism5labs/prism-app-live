@@ -18,6 +18,8 @@ import {
   deleteThread,
   listThreadUnread,
   markThreadRead,
+  listUnreadConversations,
+  markAllThreadsRead,
   listThreadReads,
   pinFace,
   unpinFace,
@@ -1181,6 +1183,40 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
     const unread = listThreadUnread(accountId).filter((x) => isChatName(x.name));
     return json({ ok: true, unread, total: unread.reduce((n, x) => n + x.count, 0) });
+  }
+
+  // GET /api/threads/unread-list — the unread list behind the
+  // badges: each conversation holding unseen messages, with the
+  // newest unseen line as a short snippet, most recent first, so a
+  // briefing that landed while the owner was away can be found and
+  // opened in one tap instead of hunted for tile by tile.
+  if (path === "/api/threads/unread-list" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const conversations = listUnreadConversations(accountId).filter((x) => isChatName(x.name));
+    return json({
+      ok: true,
+      conversations,
+      total: conversations.reduce((n, x) => n + x.count, 0),
+    });
+  }
+
+  // POST /api/threads/read-all — mark every unread conversation
+  // read at once, for the owner who has caught up elsewhere and
+  // wants the wall clear. One transaction, known Faces only, and a
+  // message landing afterwards badges again. The answer carries
+  // what was cleared and what (if anything) is still unread.
+  if (path === "/api/threads/read-all" && method === "POST") {
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const cleared = markAllThreadsRead(accountId, isChatName);
+    return json({
+      ok: true,
+      clearedConversations: cleared.conversations,
+      clearedMessages: cleared.messages,
+      unread: listThreadUnread(accountId).filter((x) => isChatName(x.name)),
+    });
   }
 
   // GET /api/starred — every starred message for this account,
