@@ -70,10 +70,11 @@ check("no machine/DISPENSE in client or CSS", !/machine|DISPENSE|dispense/.test(
 check("no opening video/splash in client, HTML or CSS", !/opening-splash|opening-film|<video/.test(mainTs + html + css));
 const shell = sw.match(/const SHELL = \[([^\]]*)\]/)?.[1] || "";
 check("SW precache has no film/poster", !!shell && !/mp4|webm|splash|poster|opening/.test(shell), shell);
-check("SW cache is prism5-v106", sw.includes('const CACHE = "prism5-v106"'));
+check("SW cache is prism5-v107", sw.includes('const CACHE = "prism5-v107"'));
 // Background changes on place change only: no interval anywhere in the
 // client, and the old swap machinery is gone (a simulated minute in jsdom
 // would prove less than the absence of the timer).
+check("rounded atomic minimalism", css.includes("ROUNDED ATOMIC MINIMALISM") && css.includes("border-radius: 32px") && css.includes(".nav::before { display: none; }") && css.includes("min-height: 52px"));
 check("background has no timer", !/setInterval|BG_SWAP|startBgInterval|bgIntervalTimer/.test(mainTs) && mainTs.includes("syncAppBackground"));
 
 // ---- New person, Business ----
