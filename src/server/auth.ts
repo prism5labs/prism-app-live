@@ -387,6 +387,7 @@ const MIGRATABLE_TABLES = [
   "referral_credits",
   "chat_usage",
   "pinned_faces",
+  "close_at_hand_faces",
   "thread_notes",
   "thread_titles",
   "thread_reads",

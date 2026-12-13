@@ -196,6 +196,12 @@ CREATE TABLE IF NOT EXISTS pinned_faces (
   created_at TEXT NOT NULL,
   PRIMARY KEY (account_id, photon)
 );
+CREATE TABLE IF NOT EXISTS close_at_hand_faces (
+  account_id TEXT NOT NULL,
+  photon TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, photon)
+);
 CREATE TABLE IF NOT EXISTS thread_notes (
   account_id TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -380,6 +386,8 @@ try {
     db.query(`UPDATE contacts SET photon = ? WHERE photon = ?`).run(newName, oldName);
     db.query(`UPDATE OR IGNORE pinned_faces SET photon = ? WHERE photon = ?`).run(newName, oldName);
     db.query(`DELETE FROM pinned_faces WHERE photon = ?`).run(oldName);
+    db.query(`UPDATE OR IGNORE close_at_hand_faces SET photon = ? WHERE photon = ?`).run(newName, oldName);
+    db.query(`DELETE FROM close_at_hand_faces WHERE photon = ?`).run(oldName);
     db.query(`UPDATE OR IGNORE starred_messages SET photon = ? WHERE photon = ?`).run(newName, oldName);
     db.query(`DELETE FROM starred_messages WHERE photon = ?`).run(oldName);
     db.query(`UPDATE OR IGNORE thread_tags SET name = ? WHERE name = ?`).run(newName, oldName);
@@ -461,6 +469,8 @@ try {
   db.query(`UPDATE contacts SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
   db.query(`UPDATE OR IGNORE pinned_faces SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
   db.query(`DELETE FROM pinned_faces WHERE photon = ?`).run("Jude");
+  db.query(`UPDATE OR IGNORE close_at_hand_faces SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
+  db.query(`DELETE FROM close_at_hand_faces WHERE photon = ?`).run("Jude");
   db.query(`UPDATE OR IGNORE starred_messages SET photon = ? WHERE photon = ?`).run("Vera", "Jude");
   db.query(`DELETE FROM starred_messages WHERE photon = ?`).run("Jude");
   db.query(`UPDATE OR IGNORE thread_reads SET name = ? WHERE name = ?`).run("Vera", "Jude");
@@ -1255,6 +1265,39 @@ export function listPinnedFaces(accountId: string): string[] {
 export function isFacePinned(accountId: string, photon: string): boolean {
   const row = db
     .query(`SELECT 1 AS x FROM pinned_faces WHERE account_id = ? AND photon = ?`)
+    .get(accountId, photon) as any;
+  return !!row;
+}
+
+// --- Close at hand (Dec 13, 2026) ---
+// The owned Faces the owner keeps on the Faces wall itself, so an
+// owner of several builds does not choose from the entire lot every
+// time. A shortlist of Faces, not of conversations: deleting a
+// conversation leaves the Face close at hand, ready to talk again.
+// Keeping is idempotent and keeps the original time; every query is
+// scoped by account. The wall still orders these Faces pinned-first,
+// then most recently active — this list only says who is on it.
+export function keepFaceCloseAtHand(accountId: string, photon: string): void {
+  const now = new Date().toISOString();
+  db.query(
+    `INSERT OR IGNORE INTO close_at_hand_faces (account_id, photon, created_at) VALUES (?, ?, ?)`,
+  ).run(accountId, photon, now);
+}
+
+export function removeFaceCloseAtHand(accountId: string, photon: string): void {
+  db.query(`DELETE FROM close_at_hand_faces WHERE account_id = ? AND photon = ?`).run(accountId, photon);
+}
+
+export function listCloseAtHandFaces(accountId: string): string[] {
+  const rows = db
+    .query(`SELECT photon FROM close_at_hand_faces WHERE account_id = ? ORDER BY created_at ASC, rowid ASC`)
+    .all(accountId) as { photon: string }[];
+  return rows.map((r) => r.photon);
+}
+
+export function isFaceCloseAtHand(accountId: string, photon: string): boolean {
+  const row = db
+    .query(`SELECT 1 AS x FROM close_at_hand_faces WHERE account_id = ? AND photon = ?`)
     .get(accountId, photon) as any;
   return !!row;
 }

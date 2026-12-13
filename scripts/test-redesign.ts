@@ -70,7 +70,7 @@ check("no machine/DISPENSE in client or CSS", !/machine|DISPENSE|dispense/.test(
 check("no opening video/splash in client, HTML or CSS", !/opening-splash|opening-film|<video/.test(mainTs + html + css));
 const shell = sw.match(/const SHELL = \[([^\]]*)\]/)?.[1] || "";
 check("SW precache has no film/poster", !!shell && !/mp4|webm|splash|poster|opening/.test(shell), shell);
-check("SW cache is prism5-v111", sw.includes('const CACHE = "prism5-v111"'));
+check("SW cache is prism5-v112", sw.includes('const CACHE = "prism5-v112"'));
 check("Android download in You About, truthful", mainTs.includes('About this app') && mainTs.includes('/api/download/android') && mainTs.includes("simple shell") && mainTs.includes("not been tested on Fire") && mainTs.includes("stock Amazon Fire"));
 check("SW never caches auth", sw.includes('startsWith("/auth/")'));
 // Background changes on place change only: no interval anywhere in the

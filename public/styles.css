@@ -2809,3 +2809,19 @@ input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 3px rgba(217,164,6
   .thread .messages { margin-left: 8px; margin-right: 8px; }
   .composer-dock { margin: 10px 8px; }
 }
+
+/* Close at hand (Dec 13, 2026): same portraits, same pills. The
+   section word is quiet; the keep/remove pill is a full touch
+   target under its tile in All Faces, and nowhere else. */
+.faces-section-title {
+  font-family: "Patua One", Georgia, serif; font-weight: 400;
+  font-size: 1.25rem; line-height: 1.2; margin: 22px 0 4px;
+}
+.faces-front .faces-section-title + .face-wall { margin-top: 14px; }
+.face-cell { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.face-cell .face-tile { flex: 1; width: 100%; }
+.close-at-hand-btn {
+  width: 100%; min-height: 48px; padding: 8px 12px;
+  border-radius: 999px; line-height: 1.2; white-space: normal;
+}
+.close-at-hand-btn:focus-visible { outline: 3px solid var(--butter); outline-offset: 2px; }

@@ -121,7 +121,7 @@ check("client: card in overflow, rows open the Face", main.includes('id="unread-
 check("client: two-tap confirm with a way back", main.includes("mark-all-read-arm") && main.includes("mark-all-read-confirm") && main.includes("Keep the badges"));
 check("client: overflow stays open across the confirm render", main.includes("facesMoreOpen || !!conversationSearchQuery"));
 check("client: one request fills badges and list", main.includes("api.threadUnreadList()") && !main.includes("api.threadUnread()"));
-check("client: SW bumped one step", readFileSync(join(ROOT, "public/sw.js"), "utf8").includes('const CACHE = "prism5-v111";'));
+check("client: SW bumped one step", readFileSync(join(ROOT, "public/sw.js"), "utf8").includes('const CACHE = "prism5-v112";'));
 
 console.log(`\n${passed} pass / ${failed} fail`);
 process.exit(failed ? 1 : 0);

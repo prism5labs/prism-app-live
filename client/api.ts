@@ -135,6 +135,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId() }),
     }),
+  // Close at hand: the owned Faces kept on the Faces wall itself.
+  closeAtHand: () => req(`/api/close-at-hand?accountId=${encodeURIComponent(getAccountId())}`),
+  keepClose: (photon: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/keep-close`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
+  removeClose: (photon: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/remove-close`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
   // Starred messages: star or unstar one message in a conversation,
   // for this account only. Starring twice is the same star; unstarring
   // a never-starred message is a clean no-op.

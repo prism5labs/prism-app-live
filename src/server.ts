@@ -24,6 +24,10 @@ import {
   pinFace,
   unpinFace,
   listPinnedFaces,
+  keepFaceCloseAtHand,
+  removeFaceCloseAtHand,
+  listCloseAtHandFaces,
+  isFaceCloseAtHand,
   normalizeThreadTag,
   addThreadTag,
   removeThreadTag,
@@ -1309,6 +1313,43 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       photon,
       pinned: isFacePinned(accountId, photon),
       pinnedFaces: listPinnedFaces(accountId),
+    });
+  }
+
+  // GET /api/close-at-hand — the account's Close at hand Faces.
+  if (path === "/api/close-at-hand" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({ ok: true, closeAtHand: listCloseAtHandFaces(accountId) });
+  }
+
+  // POST /api/threads/:name/keep-close and /remove-close — keep an
+  // owned Face close at hand, or take one off the shortlist. Same
+  // account and name checks as the pin route; keeping also requires
+  // ownership, since the shortlist is drawn from the owned lot.
+  // Removing needs no ownership, so a stale row can always be
+  // cleared. Both verbs are idempotent.
+  const threadCloseMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/(keep-close|remove-close)$/);
+  if (threadCloseMatch && method === "POST") {
+    const photon = threadCloseMatch[1];
+    const verb = threadCloseMatch[2];
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    if (verb === "keep-close") {
+      if (!ownsChatName(accountId, photon))
+        return json(
+          { ok: false, error: "not_owned", message: `You don't own ${photon} yet.` },
+          403,
+        );
+      keepFaceCloseAtHand(accountId, photon);
+    } else removeFaceCloseAtHand(accountId, photon);
+    return json({
+      ok: true,
+      photon,
+      closeAtHand: isFaceCloseAtHand(accountId, photon),
+      closeAtHandFaces: listCloseAtHandFaces(accountId),
     });
   }
 
@@ -2612,6 +2653,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       referralCredits: listReferralCredits(accountId),
       customizations: getCustomizations(accountId),
       pinnedFaces: listPinnedFaces(accountId),
+      closeAtHandFaces: listCloseAtHandFaces(accountId),
       threadActivity: listThreadActivity(accountId).filter((x) => isChatName(x.name)),
       threadNotes: listThreadNotes(accountId),
       threadTitles: listThreadTitles(accountId),

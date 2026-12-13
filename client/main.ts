@@ -127,6 +127,23 @@ async function loadPinnedFaces(): Promise<void> {
   const r = await api.pinned();
   if (r && r.ok && Array.isArray(r.pinned)) pinnedFaces = r.pinned;
 }
+// Close at hand (Dec 13, 2026): the owned Faces the owner keeps on
+// the wall itself. Empty means the wall stands as it always has;
+// once a Face is kept, the Faces tab opens on those portraits only,
+// and the plain All Faces row shows the entire owned lot, where
+// Faces are kept or removed. Faces-tab taps always land on the
+// shortlist, never on All Faces left open last time.
+let closeAtHandFaces: string[] = [];
+let facesShowAll = false;
+
+function isCloseAtHandFace(name: string): boolean {
+  return closeAtHandFaces.includes(name);
+}
+
+async function loadCloseAtHandFaces(): Promise<void> {
+  const r = await api.closeAtHand();
+  if (r && r.ok && Array.isArray(r.closeAtHand)) closeAtHandFaces = r.closeAtHand;
+}
 // Recent activity: the names of this account's conversations, most
 // recently active first. It only orders the Faces wall — nothing
 // new is drawn on a tile (Dec 10, 2026 declutter: one portrait, one
@@ -1261,6 +1278,18 @@ function faceWall(ownedOnly: boolean): string {
   const mine = new Set(chatableFaces().map(f=>f.name));
   return `<div class="face-wall">${roster.map(f=>faceTile(f.name,f.isAtom,mine.has(f.name),false)).join("")}</div>`;
 }
+// The entire owned lot, each portrait still one tap to talk, with
+// one plain pill under it to keep that Face close at hand or take
+// it off. The pill sits outside the tile button, so talking and
+// choosing never fight over the same tap.
+function allFacesWall(): string {
+  const faces = byPinThenActivity(chatableFaces());
+  return `<div class="face-wall">${faces.map((f) => {
+    const kept = isCloseAtHandFace(f.name);
+    const label = displayTitleForName(f.name);
+    return `<div class="face-cell">${faceTile(f.name, f.isAtom, true)}<button type="button" class="btn small close-at-hand-btn${kept ? " primary" : ""}" data-action="${kept ? "remove-close-face" : "keep-close-face"}" data-photon="${esc(f.name)}" aria-pressed="${kept}" aria-label="${kept ? `Remove ${esc(label)} from close at hand` : `Keep ${esc(label)} close at hand`}">${kept ? "Remove from Close at hand" : "Keep close at hand"}</button></div>`;
+  }).join("")}</div>`;
+}
 function rowButton(action: string, view: string, label: string, note = ""): string {
   return `<button class="plain-row" data-action="${action}" data-view="${esc(view)}"><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</span><span aria-hidden="true">›</span></button>`;
 }
@@ -1361,13 +1390,30 @@ function renderChatFront(): string {
     </div>`;
   const moreOpen = facesMoreOpen || !!conversationSearchQuery;
   const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${unreadHtml}${searchHtml}${notesHtml}${starredHtml}${tagsHtml}</div></div></div>`;
+  // Only owned Faces can stand close at hand: a name no longer
+  // owned (or no longer on a roster) simply does not count, and a
+  // shortlist of nothing but such names leaves the wall unchanged.
+  const closeFaces = byPinThenActivity(mine.filter((f) => isCloseAtHandFace(f.name)));
+  const facesHtml = !mine.length
+    ? `<p class="page-lede">Meet them.</p>${faceWall(false)}`
+    : facesShowAll
+      ? `<h2 class="faces-section-title">All Faces</h2>
+    <p class="page-lede">Everyone you own. Tap a portrait to talk, or keep the Faces you use most close at hand.</p>
+    ${allFacesWall()}
+    <button class="plain-row" data-action="faces-close-at-hand"><span>${closeFaces.length ? "Close at hand" : "Faces"}<small>${closeFaces.length ? "Only the Faces you kept" : "Back to your Faces"}</small></span><span aria-hidden="true">›</span></button>`
+      : closeFaces.length
+        ? `<h2 class="faces-section-title">Close at hand</h2>
+    <div class="face-wall">${closeFaces.map((f) => faceTile(f.name, f.isAtom, true)).join("")}</div>
+    <button class="plain-row" data-action="faces-all"><span>All Faces<small>Everyone you own — and who stays close at hand</small></span><span aria-hidden="true">›</span></button>`
+        : `${faceWall(true)}
+    <button class="plain-row" data-action="faces-all"><span>Close at hand<small>Keep the Faces you use most here</small></span><span aria-hidden="true">›</span></button>`;
   const googleOffer = mine.length && googleConnectionState() === "not-connected"
     ? `<button class="plain-row quiet-offer" data-action="goto-connections"><span>Connect Google<small>So your Face can help with mail and calendar</small></span><span>›</span></button>` : "";
   return `<section class="front faces-front">
     <div class="faces-head"><h1 class="page-title">Faces</h1><button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Unread, search, notes, starred and tags">···</button></div>
     ${more}
     ${ownsStartMyDay() ? `<button class="day-strip" data-action="day-start"><img src="/brand/gem.jpg" alt=""><span>Start My Day</span></button>` : ""}
-    ${mine.length ? faceWall(true) : `<p class="page-lede">Meet them.</p>${faceWall(false)}`}
+    ${facesHtml}
     ${googleOffer}
   </section>`;
 }
@@ -3723,6 +3769,7 @@ async function refreshState(): Promise<boolean> {
     await loadThreadTagsList();
     await loadStarredMessagesList();
     await loadThreadUnread();
+    await loadCloseAtHandFaces();
     // The side lives on the account: the account wins over the device
     // cache. When the account has no side yet but this device picked
     // one (while signed out, or on a device that never synced), push
@@ -3954,6 +4001,8 @@ const SWOOSH_ACTIONS = new Set([
   "pricing-back",
   "goto-connections",
   "card-close",
+  "faces-all",
+  "faces-close-at-hand",
 ]);
 const TOGGLE_DIRECTIONS: Record<string, () => boolean> = {
   // The direction is read before the handler runs, so the blip knows
@@ -3966,6 +4015,8 @@ const TOGGLE_DIRECTIONS: Record<string, () => boolean> = {
   "call-mic": () => callPhase !== "recording",
   "pin-face": () => true,
   "unpin-face": () => false,
+  "keep-close-face": () => true,
+  "remove-close-face": () => false,
 };
 
 document.addEventListener("click", async (e) => {
@@ -4034,6 +4085,11 @@ document.addEventListener("click", async (e) => {
       if (tab === "chat")
         loadThreadActivity().then(() => { if (tab === "chat" && !activePhoton) render(); });
       if (tab === "chat") loadThreadUnread().then(() => { if (tab === "chat" && !activePhoton) render(); });
+      // The Faces tab opens close at hand, however it was left.
+      if (tab === "chat") {
+        facesShowAll = false;
+        loadCloseAtHandFaces().then(() => { if (tab === "chat" && !activePhoton) render(); });
+      }
       render();
       // A new place starts at its top: the last tab's scroll depth
       // must not carry over (a switch used to land mid-page).
@@ -4421,6 +4477,29 @@ document.addEventListener("click", async (e) => {
     // on screen, and re-render only if the owner is still standing at it.
     loadThreadActivity().then(() => { if (tab === "chat" && !activePhoton) render(); });
     loadThreadUnread().then(() => { if (!activePhoton) render(); });
+  } else if (action === "faces-all") {
+    facesShowAll = true;
+    render(); window.scrollTo(0, 0);
+  } else if (action === "faces-close-at-hand") {
+    facesShowAll = false;
+    render(); window.scrollTo(0, 0);
+  } else if (action === "keep-close-face" || action === "remove-close-face") {
+    const name = t.dataset.photon || "";
+    if (name) {
+      const keeping = action === "keep-close-face";
+      const r = keeping ? await api.keepClose(name) : await api.removeClose(name);
+      if (r && r.ok) {
+        closeAtHandFaces = Array.isArray(r.closeAtHandFaces)
+          ? r.closeAtHandFaces
+          : keeping
+            ? [...closeAtHandFaces, name]
+            : closeAtHandFaces.filter((x) => x !== name);
+        toast(keeping ? `${labelForName(name)} is close at hand.` : `${labelForName(name)} removed from Close at hand.`);
+      } else {
+        toast(r?.message || "That didn't work. Try again.", "err");
+      }
+      render();
+    }
   } else if (action === "pin-face") {
     const name = t.dataset.photon || "";
     if (name) {
