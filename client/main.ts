@@ -304,6 +304,52 @@ async function loadStarredMessagesList(): Promise<void> {
   const r = await api.starred();
   if (r && r.ok && Array.isArray(r.starred)) starredMessagesList = r.starred;
 }
+// Recently deleted conversations: a delete holds the whole
+// conversation for 30 days, so a mistaken tap can be brought back
+// from the Faces overflow. Summaries only — the words stay on the
+// server until a restore lands. Loaded with the rest of the front,
+// never polled, and the card is simply not there when nothing is held.
+let recentlyDeletedList: {
+  id: number;
+  name: string;
+  title: string | null;
+  messageCount: number;
+  deletedAt: string;
+  expiresAt: string;
+}[] = [];
+let deleteForeverArmedId: number | null = null;
+
+async function loadRecentlyDeleted(): Promise<void> {
+  const r = await api.recentlyDeleted();
+  if (r && r.ok && Array.isArray(r.recentlyDeleted)) {
+    recentlyDeletedList = r.recentlyDeleted;
+    if (!recentlyDeletedList.some((x) => x.id === deleteForeverArmedId)) deleteForeverArmedId = null;
+  }
+}
+
+// A delete, a restore, and a delete-for-good each answer with every
+// Faces-front list they can change. Take the server's word for the
+// lot at once — wall order, badges, notes, titles, tags, stars and
+// what is still held — instead of patching what the client held.
+function applyConversationLists(r: any): void {
+  if (!r) return;
+  if (Array.isArray(r.pinnedFaces)) pinnedFaces = r.pinnedFaces;
+  if (Array.isArray(r.activity))
+    threadActivityNames = r.activity.map((x: any) => String(x.name || "")).filter(Boolean);
+  if (Array.isArray(r.notes)) threadNotesList = r.notes;
+  if (Array.isArray(r.titles)) threadTitlesList = r.titles;
+  if (Array.isArray(r.tags)) threadTagsList = r.tags;
+  if (Array.isArray(r.starred)) starredMessagesList = r.starred;
+  if (Array.isArray(r.unreadConversations)) {
+    unreadConversations = r.unreadConversations;
+    threadUnreadList = r.unreadConversations.map((x: any) => ({ name: x.name, count: x.count }));
+    if (!unreadConversations.length) markAllReadArmed = false;
+  }
+  if (Array.isArray(r.recentlyDeleted)) {
+    recentlyDeletedList = r.recentlyDeleted;
+    if (!recentlyDeletedList.some((x) => x.id === deleteForeverArmedId)) deleteForeverArmedId = null;
+  }
+}
 // Conversation search on the Chat front: the last query and its
 // results. Results are null until a search has run, so the front can
 // tell "not searched yet" apart from "searched, nothing found".
@@ -1377,6 +1423,34 @@ function renderChatFront(): string {
           : `<div class="row"><button class="btn" data-action="mark-all-read-arm">Mark all read</button></div>`}
       </div>`
     : "";
+  // Recently deleted: what a delete is still holding, until when,
+  // one tap to bring it back whole and a confirmed tap to destroy
+  // it early. In the overflow only, and not there at all when
+  // nothing is held.
+  const recentlyDeletedHtml = recentlyDeletedList.length
+    ? `<div class="card" id="recently-deleted">
+        <h3>Recently deleted</h3>
+        <p class="fine">A deleted conversation is held whole for 30 days, then it is gone. Bringing one back never overwrites a conversation that already stands.</p>
+        ${recentlyDeletedList
+          .map((d) => {
+            const face = labelForName(String(d.name || ""));
+            const heading = d.title ? String(d.title) : face;
+            const held =
+              d.messageCount > 0
+                ? `${d.messageCount} ${d.messageCount === 1 ? "message" : "messages"}`
+                : "No messages — what was kept with it only";
+            return `<div class="inbox-msg recently-deleted-row">
+              <span class="inbox-subject">${esc(heading)}</span>
+              <span class="inbox-meta">${d.title ? `${esc(face)} · ` : ""}${held} · Deleted ${esc(fmtWhen(String(d.deletedAt || "")))} · Held until ${esc(fmtWhen(String(d.expiresAt || "")))}</span>
+              ${deleteForeverArmedId === d.id
+                ? `<p class="fine">Delete this for good? It cannot be brought back afterwards.</p>
+                   <div class="row"><button class="btn primary" data-action="deleted-forever-confirm" data-id="${esc(String(d.id))}">Yes, delete for good</button><button class="btn" data-action="deleted-forever-cancel">Keep it held</button></div>`
+                : `<div class="row"><button class="btn" data-action="deleted-restore" data-id="${esc(String(d.id))}">Bring it back</button><button class="btn" data-action="deleted-forever-arm" data-id="${esc(String(d.id))}">Delete for good</button></div>`}
+            </div>`;
+          })
+          .join("")}
+      </div>`
+    : "";
   const searchHtml = `
     <div class="card" id="conversation-search">
       <h3>Search your conversations</h3>
@@ -1386,10 +1460,10 @@ function renderChatFront(): string {
         ${conversationSearchQuery ? `<button class="btn" type="button" data-action="search-clear">Clear</button>` : ""}
       </form>
       ${searchResultsHtml}
-      <p class="fine"><a href="${esc(api.exportAllUrl())}" download>Export all conversations</a> — one Markdown file with every conversation you hold.</p>
+      <p class="fine"><a href="${esc(api.exportAllUrl())}" download>Export all conversations</a> — one Markdown file with your conversations as they stand.</p>
     </div>`;
   const moreOpen = facesMoreOpen || !!conversationSearchQuery;
-  const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${unreadHtml}${searchHtml}${notesHtml}${starredHtml}${tagsHtml}</div></div></div>`;
+  const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${unreadHtml}${searchHtml}${notesHtml}${starredHtml}${tagsHtml}${recentlyDeletedHtml}</div></div></div>`;
   // Only owned Faces can stand close at hand: a name no longer
   // owned (or no longer on a roster) simply does not count, and a
   // shortlist of nothing but such names leaves the wall unchanged.
@@ -1410,7 +1484,7 @@ function renderChatFront(): string {
   const googleOffer = mine.length && googleConnectionState() === "not-connected"
     ? `<button class="plain-row quiet-offer" data-action="goto-connections"><span>Connect Google<small>So your Face can help with mail and calendar</small></span><span>›</span></button>` : "";
   return `<section class="front faces-front">
-    <div class="faces-head"><h1 class="page-title">Faces</h1><button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Unread, search, notes, starred and tags">···</button></div>
+    <div class="faces-head"><h1 class="page-title">Faces</h1><button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Unread, search, notes, starred, tags and recently deleted">···</button></div>
     ${more}
     ${ownsStartMyDay() ? `<button class="day-strip" data-action="day-start"><img src="/brand/gem.jpg" alt=""><span>Start My Day</span></button>` : ""}
     ${facesHtml}
@@ -3769,6 +3843,7 @@ async function refreshState(): Promise<boolean> {
     await loadThreadTagsList();
     await loadStarredMessagesList();
     await loadThreadUnread();
+    await loadRecentlyDeleted();
     await loadCloseAtHandFaces();
     // The side lives on the account: the account wins over the device
     // cache. When the account has no side yet but this device picked
@@ -4616,29 +4691,31 @@ document.addEventListener("click", async (e) => {
     if (!name) return;
     if (t.dataset.armed !== "1") {
       // First tap arms the button in place, inside the open menu, so
-      // the owner sees exactly what will happen before anything goes.
-      // Nothing is deleted until the second tap.
+      // the owner sees exactly what will happen before anything goes:
+      // out of the wall at once, held whole for 30 days. Nothing is
+      // deleted until the second tap.
       t.dataset.armed = "1";
-      t.textContent = "Tap again — deletes every message";
+      t.textContent = "Tap again — held for 30 days";
       return;
     }
     const r = await api.threadDelete(name);
     if (r && r.ok) {
-      pinnedFaces = Array.isArray(r.pinnedFaces)
-        ? r.pinnedFaces
-        : pinnedFaces.filter((x) => x !== name);
+      applyConversationLists(r);
       threadNote = "";
       threadTitle = "";
       threadTags = [];
-      threadTagsList = threadTagsList.filter((x) => x.name !== name);
-      threadTitlesList = threadTitlesList.filter((x) => x.name !== name);
       threadStarredIds = [];
-      starredMessagesList = starredMessagesList.filter((s) => s.photon !== name);
+      conversationSearchQuery = "";
+      conversationSearchResults = null;
       activePhoton = null;
       customizePhoton = null;
-      toast(`Your conversation with ${name} is deleted.`);
-      await loadThreadNotesList();
-      await loadThreadTitlesList();
+      toast(
+        r.heldId === null || r.heldId === undefined
+          ? `There was nothing stored with ${labelForName(name)} to delete.`
+          : r.deleted > 0
+            ? `Your conversation with ${labelForName(name)} is deleted — held for 30 days in Recently deleted.`
+            : `What you kept with ${labelForName(name)} is deleted — held for 30 days in Recently deleted.`,
+      );
       render();
     } else {
       toast(r?.message || "That conversation didn't delete. Try again.", "err");
@@ -4843,6 +4920,41 @@ document.addEventListener("click", async (e) => {
     } else {
       toast("That didn't clear. Try again.", "err");
     }
+    render();
+  } else if (action === "deleted-restore") {
+    const id = Number(t.dataset.id || "");
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const r = await api.restoreDeletedThread(id);
+    applyConversationLists(r);
+    if (r && r.ok) {
+      deleteForeverArmedId = null;
+      toast(
+        r.restored > 0
+          ? `Your conversation with ${labelForName(String(r.name || ""))} is back.`
+          : `What you kept with ${labelForName(String(r.name || ""))} is back.`,
+      );
+    } else {
+      // A standing conversation, an unreadable snapshot, or a hold
+      // that ran out: the server says which, in plain words, and the
+      // lists it sent already stand above.
+      toast(r?.message || "That conversation didn't come back. Try again.", "err");
+    }
+    render();
+  } else if (action === "deleted-forever-arm") {
+    const id = Number(t.dataset.id || "");
+    deleteForeverArmedId = Number.isSafeInteger(id) && id > 0 ? id : null;
+    render();
+  } else if (action === "deleted-forever-cancel") {
+    deleteForeverArmedId = null;
+    render();
+  } else if (action === "deleted-forever-confirm") {
+    const id = Number(t.dataset.id || "");
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const r = await api.deleteDeletedThreadForever(id);
+    applyConversationLists(r);
+    deleteForeverArmedId = null;
+    if (r && r.ok) toast("Deleted for good.");
+    else toast(r?.message || "That didn't delete. Try again.", "err");
     render();
   } else if (action === "search-clear") {
     conversationSearchQuery = "";

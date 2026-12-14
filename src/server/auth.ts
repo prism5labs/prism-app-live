@@ -391,6 +391,10 @@ const MIGRATABLE_TABLES = [
   "thread_notes",
   "thread_titles",
   "thread_reads",
+  // Recently deleted conversations move too: a held snapshot is
+  // still the owner's conversation until its 30 days run out. Its
+  // key carries no account_id, so the mover updates it in place.
+  "deleted_threads",
   "nova_settings",
 ];
 

@@ -2894,3 +2894,8 @@ body.is-thread .app-bg-scrim {
 /* The Face switch carries its own field in every thread — the
    default look's dark ink never sits bare on the dark room. */
 .thread .face-switch { background: var(--field); background-image: none; color: var(--ink); }
+
+/* Recently deleted (Dec 14, 2026): a held conversation's row is
+   not itself a tap target — its two buttons are. */
+.recently-deleted-row { cursor: default; }
+.recently-deleted-row .inbox-subject, .recently-deleted-row .inbox-meta { display: block; overflow-wrap: anywhere; }

@@ -227,10 +227,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId() }),
     }),
-  // Delete a conversation: every stored message with this Face, for
-  // this account only. The Face itself and its customization stay.
+  // Delete a conversation: out of the standing tables for this
+  // account only, and held whole for 30 days in recently deleted.
+  // The Face itself and its customization stay.
   threadDelete: (photon: string) =>
     req(`/api/threads/${encodeURIComponent(photon)}/delete`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
+  // Recently deleted: the held conversations, bringing one back
+  // whole, or deleting one for good before its 30 days run out.
+  recentlyDeleted: () =>
+    req(`/api/threads/deleted?accountId=${encodeURIComponent(getAccountId())}`),
+  restoreDeletedThread: (id: number) =>
+    req(`/api/threads/deleted/${encodeURIComponent(String(id))}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
+  deleteDeletedThreadForever: (id: number) =>
+    req(`/api/threads/deleted/${encodeURIComponent(String(id))}/delete-forever`, {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId() }),
     }),

@@ -306,6 +306,24 @@ CREATE TABLE IF NOT EXISTS thread_reads (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (account_id, name)
 );
+-- Recently deleted conversations (Dec 14, 2026): deleting a
+-- conversation holds the whole of it -- messages, thread row, pin,
+-- note, title, tags, stars and read marker -- as one snapshot for
+-- 30 days, so a mistaken delete can be brought back. One row per
+-- deletion, so deleting a later conversation with the same Face
+-- never destroys an earlier held one. The summary columns let the
+-- list render without parsing (or sending) the words themselves.
+CREATE TABLE IF NOT EXISTS deleted_threads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  title TEXT,
+  message_count INTEGER NOT NULL,
+  payload TEXT NOT NULL,
+  deleted_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deleted_threads_account ON deleted_threads (account_id, deleted_at);
 `);
 
 // Seed read markers exactly once, on the boot that creates the table:
@@ -957,26 +975,363 @@ export function addMessage(
   ).run(accountId, photon, now, now);
 }
 
-// --- Delete a conversation ---
-// Removes everything this account has stored with one Photon or
-// Atom: every message, the thread row itself, and any pin pointing
-// at it, so the conversation is gone from the thread read, search,
-// export, and the Pinned section at once. Returns how many messages
-// were removed. Other accounts and other Faces are untouched, and
-// the Face's customization (name, voice, look) is a separate store
-// that stays — deleting a conversation is not un-personalizing it.
-export function deleteThread(accountId: string, photon: string): number {
-  const removed = db
-    .query(`DELETE FROM messages WHERE account_id = ? AND photon = ?`)
-    .run(accountId, photon);
-  db.query(`DELETE FROM threads WHERE account_id = ? AND photon = ?`).run(accountId, photon);
-  db.query(`DELETE FROM pinned_faces WHERE account_id = ? AND photon = ?`).run(accountId, photon);
-  db.query(`DELETE FROM thread_notes WHERE account_id = ? AND name = ?`).run(accountId, photon);
-  db.query(`DELETE FROM thread_titles WHERE account_id = ? AND name = ?`).run(accountId, photon);
-  db.query(`DELETE FROM thread_tags WHERE account_id = ? AND name = ?`).run(accountId, photon);
-  db.query(`DELETE FROM starred_messages WHERE account_id = ? AND photon = ?`).run(accountId, photon);
-  db.query(`DELETE FROM thread_reads WHERE account_id = ? AND name = ?`).run(accountId, photon);
-  return removed.changes;
+// --- Delete a conversation, and recently deleted ---
+// Deleting removes everything this account has stored with one
+// Photon or Atom from the standing tables -- every message, the
+// thread row itself, any pin, the note, title, tags, stars and read
+// marker -- so the conversation is gone from the thread read,
+// search, export of standing conversations, and the Faces wall at
+// once. But it no longer destroys it on the spot: the whole of it
+// is held as one snapshot in deleted_threads for 30 days, and can
+// be brought back whole or deleted for good from the Faces
+// overflow. The Face's customization (name, voice, look) and its
+// close-at-hand place are separate stores that stay -- deleting a
+// conversation is not un-personalizing it. Other accounts and other
+// Faces are untouched, and deleting a Face with nothing stored at
+// all holds nothing.
+export const DELETED_THREAD_HOLD_DAYS = 30;
+
+type DeletedThreadPayload = {
+  version: 1;
+  thread: { created_at: string; updated_at: string } | null;
+  messages: { id: number; role: string; content: string; created_at: string }[];
+  pinned: { created_at: string } | null;
+  note: { note: string; updated_at: string } | null;
+  title: { title: string; updated_at: string } | null;
+  tags: { tag: string; created_at: string }[];
+  starred: { message_id: number; created_at: string }[];
+  read: { last_read_message_id: number; updated_at: string } | null;
+};
+
+export type DeletedThreadSummary = {
+  id: number;
+  name: string;
+  title: string | null;
+  messageCount: number;
+  deletedAt: string;
+  expiresAt: string;
+};
+
+// Held conversations past their 30 days are destroyed. Called on
+// every read or write of the store, so no timer or polling is
+// needed and an expired snapshot is never listed or restorable.
+function pruneDeletedThreads(now: Date): void {
+  db.query(`DELETE FROM deleted_threads WHERE expires_at <= ?`).run(now.toISOString());
+}
+
+export function deleteThread(
+  accountId: string,
+  photon: string,
+  now: Date = new Date(),
+): { deleted: number; heldId: number | null; heldUntil: string | null } {
+  return db.transaction(() => {
+    pruneDeletedThreads(now);
+    const one = (sql: string) => (db.query(sql).get(accountId, photon) as any) || null;
+    const payload: DeletedThreadPayload = {
+      version: 1,
+      thread: one(`SELECT created_at, updated_at FROM threads WHERE account_id = ? AND photon = ?`),
+      messages: db
+        .query(
+          `SELECT id, role, content, created_at FROM messages
+           WHERE account_id = ? AND photon = ? ORDER BY id ASC`,
+        )
+        .all(accountId, photon) as DeletedThreadPayload["messages"],
+      pinned: one(`SELECT created_at FROM pinned_faces WHERE account_id = ? AND photon = ?`),
+      note: one(`SELECT note, updated_at FROM thread_notes WHERE account_id = ? AND name = ?`),
+      title: one(`SELECT title, updated_at FROM thread_titles WHERE account_id = ? AND name = ?`),
+      tags: db
+        .query(`SELECT tag, created_at FROM thread_tags WHERE account_id = ? AND name = ? ORDER BY created_at ASC, rowid ASC`)
+        .all(accountId, photon) as DeletedThreadPayload["tags"],
+      starred: db
+        .query(`SELECT message_id, created_at FROM starred_messages WHERE account_id = ? AND photon = ? ORDER BY message_id ASC`)
+        .all(accountId, photon) as DeletedThreadPayload["starred"],
+      read: one(`SELECT last_read_message_id, updated_at FROM thread_reads WHERE account_id = ? AND name = ?`),
+    };
+    const holdsAnything =
+      payload.messages.length > 0 ||
+      payload.thread !== null ||
+      payload.pinned !== null ||
+      payload.note !== null ||
+      payload.title !== null ||
+      payload.tags.length > 0 ||
+      payload.starred.length > 0 ||
+      payload.read !== null;
+    let heldId: number | null = null;
+    let heldUntil: string | null = null;
+    if (holdsAnything) {
+      heldUntil = new Date(now.getTime() + DELETED_THREAD_HOLD_DAYS * 24 * 60 * 60 * 1000).toISOString();
+      const held = db
+        .query(
+          `INSERT INTO deleted_threads (account_id, name, title, message_count, payload, deleted_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          accountId,
+          photon,
+          payload.title?.title ?? null,
+          payload.messages.length,
+          JSON.stringify(payload),
+          now.toISOString(),
+          heldUntil,
+        );
+      heldId = Number(held.lastInsertRowid);
+    }
+    const removed = db.query(`DELETE FROM messages WHERE account_id = ? AND photon = ?`).run(accountId, photon);
+    db.query(`DELETE FROM threads WHERE account_id = ? AND photon = ?`).run(accountId, photon);
+    db.query(`DELETE FROM pinned_faces WHERE account_id = ? AND photon = ?`).run(accountId, photon);
+    db.query(`DELETE FROM thread_notes WHERE account_id = ? AND name = ?`).run(accountId, photon);
+    db.query(`DELETE FROM thread_titles WHERE account_id = ? AND name = ?`).run(accountId, photon);
+    db.query(`DELETE FROM thread_tags WHERE account_id = ? AND name = ?`).run(accountId, photon);
+    db.query(`DELETE FROM starred_messages WHERE account_id = ? AND photon = ?`).run(accountId, photon);
+    db.query(`DELETE FROM thread_reads WHERE account_id = ? AND name = ?`).run(accountId, photon);
+    return { deleted: removed.changes, heldId, heldUntil };
+  })();
+}
+
+// A held snapshot is only ever written by deleteThread above, but a
+// restore never trusts the row blind: the whole shape is checked
+// before one standing row is written, so a snapshot that parses as
+// JSON yet is malformed (a message with no words, a note that is a
+// number, tags that are not a list) is reported unreadable and left
+// held, instead of throwing halfway or restoring part of a
+// conversation.
+function parseDeletedThreadPayload(raw: string): DeletedThreadPayload | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const record = (v: unknown): Record<string, unknown> | null =>
+    v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  const text = (v: unknown): v is string => typeof v === "string";
+  const filled = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+  const stamp = (v: unknown): v is string => filled(v) && !Number.isNaN(Date.parse(v));
+  const positiveId = (v: unknown): v is number =>
+    typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+  const root = record(value);
+  if (!root || root.version !== 1) return null;
+  if (!Array.isArray(root.messages) || !Array.isArray(root.tags) || !Array.isArray(root.starred)) return null;
+
+  const messages: DeletedThreadPayload["messages"] = [];
+  let previousId = 0;
+  for (const entry of root.messages) {
+    const m = record(entry);
+    if (
+      !m ||
+      !positiveId(m.id) ||
+      m.id <= previousId ||
+      (m.role !== "user" && m.role !== "assistant") ||
+      !text(m.content) ||
+      !stamp(m.created_at)
+    ) {
+      return null;
+    }
+    previousId = m.id;
+    messages.push({ id: m.id, role: m.role, content: m.content, created_at: m.created_at });
+  }
+  const tags: DeletedThreadPayload["tags"] = [];
+  for (const entry of root.tags) {
+    const t = record(entry);
+    if (!t || !filled(t.tag) || !stamp(t.created_at)) return null;
+    tags.push({ tag: t.tag, created_at: t.created_at });
+  }
+  const starred: DeletedThreadPayload["starred"] = [];
+  for (const entry of root.starred) {
+    const st = record(entry);
+    if (!st || !positiveId(st.message_id) || !stamp(st.created_at)) return null;
+    starred.push({ message_id: st.message_id, created_at: st.created_at });
+  }
+
+  const optional = <T>(v: unknown, check: (r: Record<string, unknown>) => T | null): T | null | undefined => {
+    if (v === null) return null;
+    const r = record(v);
+    return r ? check(r) ?? undefined : undefined;
+  };
+  const thread = optional(root.thread, (r) =>
+    stamp(r.created_at) && stamp(r.updated_at)
+      ? { created_at: r.created_at, updated_at: r.updated_at }
+      : null,
+  );
+  const pinned = optional(root.pinned, (r) => (stamp(r.created_at) ? { created_at: r.created_at } : null));
+  const note = optional(root.note, (r) =>
+    filled(r.note) && stamp(r.updated_at) ? { note: r.note, updated_at: r.updated_at } : null,
+  );
+  const title = optional(root.title, (r) =>
+    filled(r.title) && stamp(r.updated_at) ? { title: r.title, updated_at: r.updated_at } : null,
+  );
+  const read = optional(root.read, (r) =>
+    positiveId(r.last_read_message_id) && stamp(r.updated_at)
+      ? { last_read_message_id: r.last_read_message_id, updated_at: r.updated_at }
+      : null,
+  );
+  if (
+    thread === undefined ||
+    pinned === undefined ||
+    note === undefined ||
+    title === undefined ||
+    read === undefined
+  ) {
+    return null;
+  }
+  if (!messages.length && !thread && !pinned && !note && !title && !tags.length && !starred.length && !read) {
+    return null;
+  }
+  return { version: 1, thread, messages, pinned, note, title, tags, starred, read };
+}
+
+// This account's held conversations, newest deletion first.
+// Summaries only -- no message words leave through this list.
+export function listDeletedThreads(accountId: string, now: Date = new Date()): DeletedThreadSummary[] {
+  pruneDeletedThreads(now);
+  const rows = db
+    .query(
+      `SELECT id, name, title, message_count, deleted_at, expires_at FROM deleted_threads
+       WHERE account_id = ? ORDER BY id DESC`,
+    )
+    .all(accountId) as any[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    title: r.title,
+    messageCount: r.message_count,
+    deletedAt: r.deleted_at,
+    expiresAt: r.expires_at,
+  }));
+}
+
+// The held snapshots whole, for the account data export -- it
+// promises everything the server holds for the account, and a held
+// conversation is held. A snapshot that will not parse is reported
+// as such rather than silently dropped.
+export function deletedThreadsForExport(accountId: string, now: Date = new Date()): unknown[] {
+  pruneDeletedThreads(now);
+  const rows = db
+    .query(`SELECT id, name, payload, deleted_at, expires_at FROM deleted_threads WHERE account_id = ? ORDER BY id DESC`)
+    .all(accountId) as any[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    deletedAt: r.deleted_at,
+    expiresAt: r.expires_at,
+    conversation: parseDeletedThreadPayload(r.payload) ?? { unreadable: true },
+  }));
+}
+
+// Does anything stand in this Face's place right now -- a message,
+// or any of the rows a restore would write? A restore refuses while
+// the answer is yes, so it can never overwrite or merge into a
+// conversation (or note, title, tag, pin) made since the delete.
+function threadStands(accountId: string, name: string): boolean {
+  const checks: [string, string][] = [
+    ["messages", "photon"],
+    ["threads", "photon"],
+    ["pinned_faces", "photon"],
+    ["starred_messages", "photon"],
+    ["thread_notes", "name"],
+    ["thread_titles", "name"],
+    ["thread_tags", "name"],
+    ["thread_reads", "name"],
+  ];
+  return checks.some(
+    ([table, col]) =>
+      !!db.query(`SELECT 1 AS x FROM ${table} WHERE account_id = ? AND ${col} = ? LIMIT 1`).get(accountId, name),
+  );
+}
+
+export type RestoreDeletedThreadResult =
+  | { ok: true; name: string; restored: number }
+  | { ok: false; reason: "not-found" | "standing" | "unreadable"; name?: string };
+
+// Bring one held conversation back whole. Messages land under
+// fresh ids in their original order (their words and times
+// unchanged), and the stars and read marker are carried onto the
+// matching new ids, so what was starred and what was unread stand
+// exactly as they did. The held row is removed only once the
+// restore has landed, in the same transaction.
+export function restoreDeletedThread(
+  accountId: string,
+  id: number,
+  now: Date = new Date(),
+): RestoreDeletedThreadResult {
+  return db.transaction((): RestoreDeletedThreadResult => {
+    pruneDeletedThreads(now);
+    const row = db
+      .query(`SELECT name, payload FROM deleted_threads WHERE account_id = ? AND id = ?`)
+      .get(accountId, id) as { name: string; payload: string } | null;
+    if (!row) return { ok: false, reason: "not-found" };
+    if (threadStands(accountId, row.name)) return { ok: false, reason: "standing", name: row.name };
+    const payload = parseDeletedThreadPayload(row.payload);
+    if (!payload) return { ok: false, reason: "unreadable", name: row.name };
+    const name = row.name;
+    const newIdByOld = new Map<number, number>();
+    for (const m of payload.messages) {
+      const inserted = db
+        .query(`INSERT INTO messages (account_id, photon, role, content, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(accountId, name, m.role, m.content, m.created_at);
+      newIdByOld.set(m.id, Number(inserted.lastInsertRowid));
+    }
+    const thread =
+      payload.thread ||
+      (payload.messages.length
+        ? {
+            created_at: payload.messages[0].created_at,
+            updated_at: payload.messages[payload.messages.length - 1].created_at,
+          }
+        : null);
+    if (thread) {
+      db.query(`INSERT INTO threads (account_id, photon, created_at, updated_at) VALUES (?, ?, ?, ?)`).run(
+        accountId, name, thread.created_at, thread.updated_at,
+      );
+    }
+    if (payload.pinned) {
+      db.query(`INSERT INTO pinned_faces (account_id, photon, created_at) VALUES (?, ?, ?)`).run(
+        accountId, name, payload.pinned.created_at,
+      );
+    }
+    if (payload.note) {
+      db.query(`INSERT INTO thread_notes (account_id, name, note, updated_at) VALUES (?, ?, ?, ?)`).run(
+        accountId, name, payload.note.note, payload.note.updated_at,
+      );
+    }
+    if (payload.title) {
+      db.query(`INSERT INTO thread_titles (account_id, name, title, updated_at) VALUES (?, ?, ?, ?)`).run(
+        accountId, name, payload.title.title, payload.title.updated_at,
+      );
+    }
+    for (const t of payload.tags) {
+      db.query(`INSERT OR IGNORE INTO thread_tags (account_id, name, tag, created_at) VALUES (?, ?, ?, ?)`).run(
+        accountId, name, t.tag, t.created_at,
+      );
+    }
+    for (const st of payload.starred) {
+      const mapped = newIdByOld.get(st.message_id);
+      if (mapped === undefined) continue;
+      db.query(`INSERT OR IGNORE INTO starred_messages (account_id, photon, message_id, created_at) VALUES (?, ?, ?, ?)`).run(
+        accountId, name, mapped, st.created_at,
+      );
+    }
+    if (payload.read) {
+      // The marker named a message id; carry it to that message's
+      // new id, or to the newest held message at or before it.
+      const atOrBefore = payload.messages.filter((m) => m.id <= payload.read!.last_read_message_id);
+      const mapped = atOrBefore.length ? newIdByOld.get(atOrBefore[atOrBefore.length - 1].id) : undefined;
+      if (mapped !== undefined) {
+        db.query(`INSERT INTO thread_reads (account_id, name, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)`).run(
+          accountId, name, mapped, payload.read.updated_at,
+        );
+      }
+    }
+    db.query(`DELETE FROM deleted_threads WHERE account_id = ? AND id = ?`).run(accountId, id);
+    return { ok: true, name, restored: payload.messages.length };
+  })();
+}
+
+// Delete one held conversation for good, before its 30 days run
+// out. Account-scoped: another account's held row cannot be reached.
+export function deleteDeletedThreadForever(accountId: string, id: number, now: Date = new Date()): boolean {
+  pruneDeletedThreads(now);
+  return db.query(`DELETE FROM deleted_threads WHERE account_id = ? AND id = ?`).run(accountId, id).changes > 0;
 }
 
 // --- Unread conversations ---

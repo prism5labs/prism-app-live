@@ -16,6 +16,10 @@ import {
   listThreadActivity,
   addMessage,
   deleteThread,
+  listDeletedThreads,
+  deletedThreadsForExport,
+  restoreDeletedThread,
+  deleteDeletedThreadForever,
   listThreadUnread,
   markThreadRead,
   listUnreadConversations,
@@ -534,6 +538,32 @@ function brainErrorMessage(error: string): string {
 // beside a Photon's with no second store.
 function isChatName(name: string): boolean {
   return !!photonByName(name) || !!atomByName(name);
+}
+
+// Recently deleted conversations the chat can still name. A held
+// snapshot under a name no longer on either roster is left out of
+// every list and refused by id, exactly as the activity and unread
+// lists leave such a name out.
+function recentlyDeletedList(accountId: string) {
+  return listDeletedThreads(accountId).filter((x) => isChatName(x.name));
+}
+
+// Every Faces-front list a delete, a restore, or a delete-for-good
+// can change, in the shapes the client's own loaders read. The
+// answer to each of those taps carries the lot, so the wall, the
+// badges, and the overflow cards stand on the server's word at once
+// instead of on a patched copy of what the client held before.
+function conversationLists(accountId: string) {
+  return {
+    pinnedFaces: listPinnedFaces(accountId),
+    activity: listThreadActivity(accountId).filter((x) => isChatName(x.name)),
+    notes: listThreadNotes(accountId),
+    titles: listThreadTitles(accountId),
+    tags: listThreadTags(accountId),
+    starred: listStarredMessages(accountId),
+    unreadConversations: listUnreadConversations(accountId).filter((x) => isChatName(x.name)),
+    recentlyDeleted: recentlyDeletedList(accountId),
+  };
 }
 
 // Ownership for one chat name. A Photon: its own owned row (or the free
@@ -1176,6 +1206,74 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     return json({ ok: true, tags: listThreadTags(accountId) });
   }
 
+  // GET /api/threads/deleted — this account's recently deleted
+  // conversations, newest deletion first: what a mistaken delete
+  // can still bring back, and until when. Summaries only — no
+  // message words leave through this list. Mounted BEFORE
+  // /api/threads/:name for the same reason as notes above.
+  if (path === "/api/threads/deleted" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({ ok: true, recentlyDeleted: recentlyDeletedList(accountId) });
+  }
+
+  // POST /api/threads/deleted/:id/restore and .../delete-forever —
+  // bring one held conversation back whole, or destroy it before
+  // its 30 days run out. Account-scoped throughout: another
+  // account's held row, a missing id, and a name the chat no longer
+  // knows all answer the same 404. A restore refuses with 409 while
+  // anything stands in that Face's place, so it can never overwrite
+  // a conversation made since the delete; a snapshot that will not
+  // read whole answers 422 and stays held.
+  const deletedThreadMatch = path.match(/^\/api\/threads\/deleted\/(\d+)\/(restore|delete-forever)$/);
+  if (deletedThreadMatch && method === "POST") {
+    const id = Number(deletedThreadMatch[1]);
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const held = listDeletedThreads(accountId).find((x) => x.id === id);
+    if (!held || !isChatName(held.name)) {
+      return json(
+        { ok: false, error: "not_found", message: "That deleted conversation is no longer held.", ...conversationLists(accountId) },
+        404,
+      );
+    }
+    if (deletedThreadMatch[2] === "delete-forever") {
+      if (!deleteDeletedThreadForever(accountId, id)) {
+        return json(
+          { ok: false, error: "not_found", message: "That deleted conversation is no longer held.", ...conversationLists(accountId) },
+          404,
+        );
+      }
+      return json({ ok: true, id, name: held.name, deletedForever: true, ...conversationLists(accountId) });
+    }
+    const restored = restoreDeletedThread(accountId, id);
+    if (!restored.ok) {
+      const standing = restored.reason === "standing";
+      return json(
+        {
+          ok: false,
+          error: restored.reason,
+          name: restored.name || held.name,
+          message: standing
+            ? `A conversation with ${held.name} already stands, so the deleted one stays held — nothing was overwritten.`
+            : restored.reason === "unreadable"
+              ? "That deleted conversation will not read whole, so nothing was restored. It stays held."
+              : "That deleted conversation is no longer held.",
+          ...conversationLists(accountId),
+        },
+        standing ? 409 : restored.reason === "unreadable" ? 422 : 404,
+      );
+    }
+    return json({
+      ok: true,
+      id,
+      name: restored.name,
+      restored: restored.restored,
+      ...conversationLists(accountId),
+    });
+  }
+
   // GET /api/threads/unread — how many of each Face's messages this
   // account has not seen yet, most recently active first: the badges
   // on the Faces wall, so a proactive briefing or check-in is never
@@ -1504,10 +1602,14 @@ async function handleApi(req: Request, path: string): Promise<Response> {
   }
 
   // POST /api/threads/:name/delete — delete this account's whole
-  // conversation with a Photon or an Atom: every stored message, the
-  // thread row, and any pin. Same account and name checks as the pin
-  // route. Deleting an already-empty conversation is a clean no-op
-  // that reports zero removed, so a second tap is harmless.
+  // conversation with a Photon or an Atom from the standing tables,
+  // and hold the whole of it (messages, thread row, pin, note,
+  // title, tags, stars, read marker) for 30 days in recently
+  // deleted, so a mistaken delete can be brought back. Same account
+  // and name checks as the pin route. A Face with nothing stored at
+  // all is a clean no-op that holds nothing and reports zero
+  // removed; a note or a pin alone is still held. The answer names
+  // the held row and carries every list the delete changed.
   const threadDeleteMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/delete$/);
   if (threadDeleteMatch && method === "POST") {
     const photon = threadDeleteMatch[1];
@@ -1515,13 +1617,15 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     const accountId = accountIdFrom(req, body);
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
     if (!isChatName(photon)) return bad("unknown photon", 400);
-    const deleted = deleteThread(accountId, photon);
+    const result = deleteThread(accountId, photon);
     return json({
       ok: true,
       photon,
-      deleted,
+      deleted: result.deleted,
+      heldId: result.heldId,
+      heldUntil: result.heldUntil,
       pinned: isFacePinned(accountId, photon),
-      pinnedFaces: listPinnedFaces(accountId),
+      ...conversationLists(accountId),
     });
   }
 
@@ -2658,6 +2762,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       threadNotes: listThreadNotes(accountId),
       threadTitles: listThreadTitles(accountId),
       threadReads: listThreadReads(accountId),
+      recentlyDeletedConversations: deletedThreadsForExport(accountId),
       novaSettings: getNovaSettings(accountId),
     };
     return new Response(JSON.stringify(data, null, 2), {
