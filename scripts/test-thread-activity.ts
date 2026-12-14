@@ -17,7 +17,7 @@
 //      never-talked-with last in roster order.
 //   5. Wiring: the API call, the wall using the sort, activity
 //      reloaded with state, on returning to Faces and on switching
-//      to the Faces tab, no polling, SW cache v112.
+//      to the Faces tab, no polling, SW cache v113.
 //
 // Run: bun scripts/test-thread-activity.ts (spawns the real server
 // on :3153 against a throwaway DATA_DIR; no network, no brain).
@@ -133,7 +133,7 @@ try {
     (main.match(/if \(tab === "chat" && !activePhoton\) render\(\);/g) || []).length >= 2);
   check("wiring: no activity polling", !/setInterval\([^)]*loadThreadActivity/.test(main));
   check("wiring: nothing new drawn on a tile", !main.includes("face-tile-activity") && !main.includes("last_at"));
-  check("SW cache v112", sw.includes('const CACHE = "prism5-v112";'));
+  check("SW cache v113", sw.includes('const CACHE = "prism5-v113";'));
 } finally {
   proc.kill();
 }

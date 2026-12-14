@@ -279,7 +279,7 @@ try {
   expect("rounded pill, full touch target",
     css.includes(".close-at-hand-btn") && css.includes("border-radius: 999px"));
   expect("SW bumped one step to v112",
-    readFileSync(join(ROOT, "public/sw.js"), "utf8").includes('const CACHE = "prism5-v112";'));
+    readFileSync(join(ROOT, "public/sw.js"), "utf8").includes('const CACHE = "prism5-v113";'));
   expect("nothing of the other house here", !/loremaster/i.test(main.slice(main.indexOf("Close at hand (Dec 13"), main.indexOf("Close at hand (Dec 13") + 4000)));
 } finally {
   server.kill();
