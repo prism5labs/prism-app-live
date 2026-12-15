@@ -1,4 +1,8 @@
 // Prism 5 service worker.
+// CACHE v115: bumped Dec 14, 2026 for depth v9 — the doorway
+// stage, the house art inside the arch (ten pieces, helmets and
+// pilot held out), the conversation paper and the ivory gallery.
+// Room plates and heroes join the asset cache, fetched lazily.
 // CACHE v114: bumped Dec 14, 2026 for recently deleted
 // conversations — a delete holds the whole conversation for
 // 30 days in the Faces overflow, to bring back or destroy.
@@ -426,7 +430,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v114";
+const CACHE = "prism5-v115";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
@@ -536,6 +540,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/fonts/") ||
     url.pathname.startsWith("/brand/") ||
     url.pathname.startsWith("/chat-bg/") ||
+    url.pathname.startsWith("/rooms/") ||
+    url.pathname.startsWith("/heroes/") ||
     url.pathname.startsWith("/icons/")
   ) {
     event.respondWith(

@@ -5,7 +5,7 @@
 // No provider or model names appear anywhere in the visible copy.
 
 import { api, getAccountId, setAccountId, clearAccountId } from "./api";
-import { portraitHtml, atomPortraitHtml } from "./ui";
+import { portraitHtml } from "./ui";
 import { soundsEnabled, setSoundsEnabled, playClick, playToggle, playSwoosh } from "./sounds";
 import { SUPERNOVA, SATELLITE, UPKEEP, NOVA, PERSONAL_UPKEEP, PRODUCTS, CATEGORIES } from "../src/shared/catalog";
 import { UPKEEP_COPY } from "../src/shared/tiers";
@@ -622,7 +622,7 @@ function photonCardHtml(p: (typeof PHOTONS)[number]): string {
   const owned = ownsPhoton(p.name);
   const face = superLabel(p);
   return cardShell(face, `
-    <div class="card-hero">${portraitHtml(portraitNameOf(p), 160)}</div>
+    <div class="card-hero card-arch">${archHtml(p.name, false)}</div>
     <h2 class="card-title">${esc(face)}</h2>
     <p class="card-kind">Supernova · ${esc(p.pronoun)}</p>
     <p class="card-tagline">${esc(p.tagline)}</p>
@@ -761,7 +761,7 @@ function atomCardHtml(a: (typeof ATOMS)[number]): string {
   // thread intro when the thread is opened.
   const story = (state as any)?.backstories?.[a.name] || "";
   const body = `
-    <div class="card-hero">${atomPortraitHtml(a.name, 140)}</div>
+    <div class="card-hero card-arch">${archHtml(a.name, true)}</div>
     <h2 class="card-title">${esc(novaLabel(a))}</h2>
     <p class="card-kind">Nova · ${esc(a.pronoun)}</p>
     <p class="card-tagline">${esc(a.tagline)}</p>
@@ -1299,6 +1299,279 @@ function renderDayBriefing(): string {
   </section>`;
 }
 
+
+// ---------- Depth v9: the doorway (Dec 14, 2026) ----------
+// Neil approved the v9 prototype and ordered it carried into the
+// live app: one person standing in a painted atomic showroom, the
+// house's own background art inside the doorway, her name wholly on
+// ivory, and nothing else competing. Ten real pieces rotate —
+// diner, rocket, launchpad, starburst, car, moonbase, saucer,
+// spacestation, robot, raygun. Helmets and pilot stay held out:
+// their large extra faces sit directly behind the Face and read as
+// a second person in the doorway. Plates are separate cached files
+// fetched lazily; only the next piece is decoded ahead. Faces,
+// hair and costumes are the house heroes, untouched.
+const ROOM_ART = ["diner", "rocket", "launchpad", "starburst", "car", "moonbase", "saucer", "spacestation", "robot", "raygun"];
+// Each Face opens on her own piece (Juniper the diner, Barnstormer
+// the rocket, Blueprint the launchpad and Ruby the starburst, as
+// approved); the rest of the roster is dealt across the same ten.
+const FACE_ROOM: Record<string, string> = {
+  Prism: "starburst", Juniper: "diner", Encore: "saucer", Zero: "robot",
+  Proof: "spacestation", Barnstormer: "rocket", Blueprint: "launchpad",
+  Calendra: "moonbase", Shopbell: "car", Keystone: "spacestation",
+  Vesper: "moonbase", Goldstar: "starburst", Mabel: "diner", Hazel: "car",
+  Willa: "diner", Ruby: "starburst", Vera: "raygun", Sadie: "moonbase",
+  Bea: "saucer", Flora: "car", Pierce: "robot", Iris: "spacestation",
+  Clive: "robot", Nora: "rocket",
+};
+// Art direction by body, not by file box (the v8 lesson): capes,
+// scarves, scrolls, bells and outstretched arms put the body off
+// file centre, so every pose carries its own optical offset, lift
+// and scale — grounded feet on the floor, airborne poses raised,
+// headroom kept inside the arch. The same direction rides into the
+// conversation crop and the Store arch. Prism has no full-figure
+// cutout (she is the light the others split from), so she stands
+// in the doorway as her own arched portrait, body centred.
+const FACE_DIRECTION: Record<string, { x: number; y: number; s: number }> = {
+  Prism: { x: 0, y: 0, s: 1 },
+  Juniper: { x: -18, y: 0, s: 0.98 },
+  Encore: { x: -26, y: 0, s: 0.94 },
+  Zero: { x: 14, y: -10, s: 0.92 },
+  Proof: { x: -14, y: 0, s: 0.96 },
+  Barnstormer: { x: -10, y: -16, s: 0.94 },
+  Blueprint: { x: -12, y: 0, s: 0.96 },
+  Calendra: { x: -14, y: -6, s: 0.92 },
+  Shopbell: { x: 2, y: 0, s: 0.95 },
+  Keystone: { x: 0, y: 0, s: 0.95 },
+  Vesper: { x: 12, y: 0, s: 0.94 },
+  Goldstar: { x: 8, y: 0, s: 0.95 },
+  Mabel: { x: 0, y: 0, s: 0.95 },
+  Hazel: { x: -2, y: -4, s: 0.94 },
+  Willa: { x: -14, y: 0, s: 0.94 },
+  Ruby: { x: -16, y: 0, s: 0.96 },
+  Vera: { x: -8, y: -6, s: 0.97 },
+  Sadie: { x: -12, y: 0, s: 1 },
+  Bea: { x: -10, y: 0, s: 0.97 },
+  Flora: { x: 12, y: 0, s: 0.97 },
+  Pierce: { x: 10, y: 0, s: 0.97 },
+  Iris: { x: -6, y: 0, s: 0.96 },
+  Clive: { x: -4, y: 0, s: 0.98 },
+  Nora: { x: 0, y: 0, s: 1.02 },
+};
+function roomUrl(art: string): string {
+  return `/rooms/room-${art}.webp`;
+}
+function artIndexForFace(name: string): number {
+  const i = ROOM_ART.indexOf(FACE_ROOM[name] || "diner");
+  return i < 0 ? 0 : i;
+}
+// A customized Photon may wear another Face's portrait; the figure
+// and its direction follow the portrait actually shown.
+function figureNameOf(name: string, isAtom: boolean): string {
+  if (isAtom) return name;
+  const p: any = PHOTONS.find((x) => x.name === name);
+  return p ? portraitNameOf(p) : name;
+}
+function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): string {
+  const fig = figureNameOf(name, isAtom);
+  const d = FACE_DIRECTION[fig] || { x: 0, y: 0, s: 1 };
+  const src = fig === "Prism" ? "/supernovas/Prism.webp" : `/heroes/${encodeURIComponent(fig)}.webp`;
+  return `<img class="${cls}${fig === "Prism" ? " is-prism" : ""}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false" style="--fx:${d.x}px;--fy:${d.y}px;--fs:${d.s}">`;
+}
+// The Store / All Faces arch: the Face's own piece in the doorway,
+// the figure directed the same way, the name on ivory below — no
+// art behind text. Plate and figure are lazy and cached apart.
+function archHtml(name: string, isAtom: boolean): string {
+  return `<span class="face-arch" aria-hidden="true"><img class="arch-plate" src="${roomUrl(FACE_ROOM[name] || "diner")}" alt="" loading="lazy" decoding="async" draggable="false">${figureHtml(name, isAtom, "arch-figure", true)}</span>`;
+}
+
+type StageFace = { name: string; isAtom: boolean; direct: boolean };
+let stageFaces: StageFace[] = [];
+let stageName = "";
+let stageArtIndex = 0;
+// The piece standing in the doorway when a Face was opened, so the
+// conversation keeps the current piece above the paper.
+let doorwayArt: { name: string; index: number } | null = null;
+let stageIdleTimer: number | null = null;
+let stageDragging = false;
+
+function reducedMotion(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function stageAction(f: StageFace): string {
+  return f.direct
+    ? `data-action="open-face" data-photon="${esc(f.name)}"`
+    : f.isAtom
+      ? `data-action="atom-info" data-atom="${esc(f.name)}"`
+      : `data-action="photon-info" data-photon="${esc(f.name)}"`;
+}
+function stageLabelOf(f: StageFace): string {
+  const rec: any = f.isAtom ? ATOMS.find((x) => x.name === f.name) : PHOTONS.find((x) => x.name === f.name);
+  return f.direct ? displayTitleForName(f.name) : f.isAtom ? novaLabel(rec) : superLabel(rec);
+}
+function setupStage(): void {
+  const stage = document.getElementById("face-stage");
+  if (stageIdleTimer) { window.clearTimeout(stageIdleTimer); stageIdleTimer = null; }
+  stageDragging = false;
+  if (!stage || !stageFaces.length) return;
+  let cur = Math.max(0, stageFaces.findIndex((f) => f.name === stageName));
+  let front: HTMLImageElement | null = null;
+  let rebuildTimer: number | null = null;
+  let suppressClick = false;
+  const figures = stage.querySelector(".stage-figures") as HTMLElement;
+  const labelText = stage.querySelector(".stage-label-text") as HTMLElement;
+
+  // Content instant, mood slow: the doorway cross-fades over 1.8s
+  // on two stacked plates, opacity only. Only the next piece in the
+  // rotation is decoded ahead; the rest stay unfetched.
+  function setArt(index: number, instant = false): void {
+    stageArtIndex = ((index % ROOM_ART.length) + ROOM_ART.length) % ROOM_ART.length;
+    const src = roomUrl(ROOM_ART[stageArtIndex]);
+    doorwayArt = { name: stageFaces[cur].name, index: stageArtIndex };
+    const a = stage!.querySelector('[data-plate="a"]') as HTMLImageElement;
+    const b = stage!.querySelector('[data-plate="b"]') as HTMLImageElement;
+    if (!front || instant || reducedMotion()) {
+      a.src = src; a.style.opacity = "1"; b.style.opacity = "0"; front = a;
+    } else if (!front.src.endsWith(src)) {
+      const next = front === a ? b : a;
+      const was = front;
+      const im = new Image();
+      im.src = src;
+      (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => {
+        if (!stage!.isConnected) return;
+        next.src = src;
+        requestAnimationFrame(() => { next.style.opacity = "1"; was.style.opacity = "0"; front = next; });
+      });
+    }
+    const ahead = new Image();
+    ahead.src = roomUrl(ROOM_ART[(stageArtIndex + 1) % ROOM_ART.length]);
+    ahead.decode?.().catch(() => {});
+  }
+  // After 24 seconds without a touch or key, the doorway quietly
+  // takes the next piece and re-arms — Faces only, and never while
+  // dragging, typing, reading below the stage, or hidden. Reduced
+  // motion never cycles on its own.
+  function armIdle(): void {
+    if (stageIdleTimer) window.clearTimeout(stageIdleTimer);
+    if (reducedMotion()) { stageIdleTimer = null; return; }
+    stageIdleTimer = window.setTimeout(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const typing = !!active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT");
+      if (
+        stage!.isConnected && tab === "chat" && !activePhoton && !document.hidden &&
+        !stageDragging && !typing && window.scrollY < stage!.offsetHeight / 2
+      ) setArt(stageArtIndex + 1);
+      if (stage!.isConnected) armIdle();
+    }, 24000);
+  }
+  (stage as any).__armIdle = armIdle;
+
+  function figureButton(i: number, pos: number): string {
+    const f = stageFaces[i];
+    const unread = f.direct ? unreadForName(f.name) : 0;
+    return `<button type="button" class="stage-figure" data-p="${pos}" data-stage-index="${i}" ${stageAction(f)} ${pos ? 'tabindex="-1" aria-hidden="true"' : ""} aria-label="${f.direct ? "Talk to" : "Meet"} ${esc(stageLabelOf(f))}${unread ? `, ${unread} unread ${unread === 1 ? "message" : "messages"}` : ""}">${figureHtml(f.name, f.isAtom, "stage-figure-img")}</button>`;
+  }
+  function buildFigures(): void {
+    const n = stageFaces.length;
+    figures.innerHTML =
+      n === 1
+        ? figureButton(cur, 0)
+        : figureButton((cur - 1 + n) % n, -1) + figureButton(cur, 0) + figureButton((cur + 1) % n, 1);
+  }
+  function paintLabel(): void {
+    const f = stageFaces[cur];
+    const rec: any = f.isAtom ? ATOMS.find((x) => x.name === f.name) : PHOTONS.find((x) => x.name === f.name);
+    const unread = f.direct ? unreadForName(f.name) : 0;
+    labelText.innerHTML = `<h1>${esc(stageLabelOf(f))}${unread ? `<span class="stage-unread" role="img" aria-label="${unread} unread ${unread === 1 ? "message" : "messages"}">${unread > 99 ? "99+" : unread}</span>` : ""}</h1><p>${f.direct && isPinnedFace(f.name) ? "Pinned · " : ""}${esc(rec?.tagline || "")}</p>`;
+    (stage!.querySelector(".stage-talk") as HTMLElement).outerHTML = `<button type="button" class="stage-talk" ${stageAction(f)} aria-label="${f.direct ? "Talk to" : "Meet"} ${esc(stageLabelOf(f))}"><span aria-hidden="true">→</span></button>`;
+  }
+  function go(next: number, dir = 0): void {
+    const n = stageFaces.length;
+    if (n < 2) return;
+    cur = ((next % n) + n) % n;
+    stageName = stageFaces[cur].name;
+    if (dir && !reducedMotion()) {
+      // The standing figures travel: transform and opacity only,
+      // then the new neighbours are built once the spring settles.
+      figures.querySelectorAll(".stage-figure").forEach((el) => {
+        const e = el as HTMLElement;
+        e.dataset.p = String(Number(e.dataset.p || 0) - dir);
+        if (e.dataset.p === "0") { e.removeAttribute("aria-hidden"); e.removeAttribute("tabindex"); }
+        else { e.setAttribute("aria-hidden", "true"); e.setAttribute("tabindex", "-1"); }
+      });
+      if (rebuildTimer) window.clearTimeout(rebuildTimer);
+      const settled = cur;
+      rebuildTimer = window.setTimeout(() => { if (cur === settled && stage!.isConnected) buildFigures(); }, 620);
+    } else {
+      buildFigures();
+    }
+    paintLabel();
+    setArt(artIndexForFace(stageName));
+    armIdle();
+  }
+
+  stageName = stageFaces[cur].name;
+  buildFigures();
+  paintLabel();
+  setArt(artIndexForFace(stageName), true);
+  armIdle();
+
+  // Silk: the swipe tracks the finger 1:1 with velocity, rAF-batched,
+  // and the v8 race stays fixed — a queued frame is cancelled on
+  // release, so a settled Face can never be left displaced by a
+  // stale drag. Vertical movement stays the page's native scroll.
+  let x: number | null = null;
+  let lastX = 0, lastT = 0, vel = 0, raf = 0, pending = 0, dragged = false;
+  stage.addEventListener("pointerdown", (e) => {
+    if ((e.target as HTMLElement).closest(".stage-top, .stage-label")) return;
+    x = lastX = e.clientX; lastT = performance.now(); vel = 0; dragged = false;
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (x === null) return;
+    const d = e.clientX - x;
+    const now = performance.now();
+    if (Math.abs(d) > 6 && !dragged) {
+      dragged = true; stageDragging = true; stage.classList.add("dragging");
+      try { stage.setPointerCapture(e.pointerId); } catch { /* the drag still tracks */ }
+    }
+    if (now > lastT) vel = 0.75 * vel + 0.25 * ((e.clientX - lastX) / (now - lastT));
+    lastX = e.clientX; lastT = now; pending = d;
+    if (dragged && !raf)
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        stage.style.setProperty("--drag", pending + "px");
+        stage.style.setProperty("--px", pending * -0.08 + "px");
+      });
+  });
+  function endDrag(e: PointerEvent): void {
+    if (x === null) return;
+    cancelAnimationFrame(raf); raf = 0;
+    const d = e.clientX - x;
+    x = null; stageDragging = false; stage!.classList.remove("dragging");
+    stage!.style.setProperty("--drag", "0px");
+    stage!.style.setProperty("--px", "0px");
+    if (dragged) {
+      suppressClick = true;
+      window.setTimeout(() => { suppressClick = false; }, 80);
+      if (Math.abs(d) > 64 || Math.abs(vel) > 0.45) go(cur + (d < 0 ? 1 : -1), d < 0 ? 1 : -1);
+      else armIdle();
+    }
+    dragged = false;
+  }
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+  stage.addEventListener("click", (e) => {
+    if (suppressClick) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  stage.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight") { e.preventDefault(); go(cur + 1, 1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); go(cur - 1, -1); }
+  });
+}
+// Any touch or key resets the doorway's idle clock.
+document.addEventListener("pointerdown", () => (document.getElementById("face-stage") as any)?.__armIdle?.(), true);
+document.addEventListener("keydown", () => (document.getElementById("face-stage") as any)?.__armIdle?.(), true);
+
 // ---------- Faces ----------
 // The people are the home screen. One portrait, one name, one line.
 function faceTile(name: string, isAtom: boolean, owned: boolean, direct = owned): string {
@@ -1307,7 +1580,7 @@ function faceTile(name: string, isAtom: boolean, owned: boolean, direct = owned)
   const f = isAtom ? atom : photon;
   if (!f) return "";
   const label = owned ? displayTitleForName(name) : isAtom ? novaLabel(f) : superLabel(f);
-  const portrait = isAtom ? atomPortraitHtml(name, 220) : portraitHtml(portraitNameOf(f), 220);
+  const portrait = archHtml(name, isAtom);
   const action = direct
     ? `data-action="open-face" data-photon="${esc(name)}"`
     : isAtom ? `data-action="atom-info" data-atom="${esc(name)}"` : `data-action="photon-info" data-photon="${esc(name)}"`;
@@ -1468,27 +1741,58 @@ function renderChatFront(): string {
   // owned (or no longer on a roster) simply does not count, and a
   // shortlist of nothing but such names leaves the wall unchanged.
   const closeFaces = byPinThenActivity(mine.filter((f) => isCloseAtHandFace(f.name)));
-  const facesHtml = !mine.length
-    ? `<p class="page-lede">Meet them.</p>${faceWall(false)}`
-    : facesShowAll
-      ? `<h2 class="faces-section-title">All Faces</h2>
-    <p class="page-lede">Everyone you own. Tap a portrait to talk, or keep the Faces you use most close at hand.</p>
-    ${allFacesWall()}
-    <button class="plain-row" data-action="faces-close-at-hand"><span>${closeFaces.length ? "Close at hand" : "Faces"}<small>${closeFaces.length ? "Only the Faces you kept" : "Back to your Faces"}</small></span><span aria-hidden="true">›</span></button>`
-      : closeFaces.length
-        ? `<h2 class="faces-section-title">Close at hand</h2>
-    <div class="face-wall">${closeFaces.map((f) => faceTile(f.name, f.isAtom, true)).join("")}</div>
-    <button class="plain-row" data-action="faces-all"><span>All Faces<small>Everyone you own — and who stays close at hand</small></span><span aria-hidden="true">›</span></button>`
-        : `${faceWall(true)}
-    <button class="plain-row" data-action="faces-all"><span>Close at hand<small>Keep the Faces you use most here</small></span><span aria-hidden="true">›</span></button>`;
   const googleOffer = mine.length && googleConnectionState() === "not-connected"
     ? `<button class="plain-row quiet-offer" data-action="goto-connections"><span>Connect Google<small>So your Face can help with mail and calendar</small></span><span>›</span></button>` : "";
-  return `<section class="front faces-front">
-    <div class="faces-head"><h1 class="page-title">Faces</h1><button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Unread, search, notes, starred, tags and recently deleted">···</button></div>
+  const dayStrip = ownsStartMyDay() ? `<button class="day-strip" data-action="day-start"><img src="/brand/gem.jpg" alt=""><span>Start My Day</span></button>` : "";
+  const moreBtn = `<button type="button" class="faces-more-btn" data-action="faces-more-toggle" aria-expanded="${moreOpen}" aria-label="Unread, search, notes, starred, tags and recently deleted">···</button>`;
+  if (facesShowAll) {
+    stageFaces = [];
+    return `<section class="front faces-front">
+    <div class="faces-head"><h1 class="page-title">Faces</h1>${moreBtn}</div>
     ${more}
-    ${ownsStartMyDay() ? `<button class="day-strip" data-action="day-start"><img src="/brand/gem.jpg" alt=""><span>Start My Day</span></button>` : ""}
-    ${facesHtml}
+    ${dayStrip}
+    ${mine.length
+      ? `<h2 class="faces-section-title">All Faces</h2>
+    <p class="page-lede">Everyone you own. Tap a portrait to talk, or keep the Faces you use most close at hand.</p>
+    ${allFacesWall()}`
+      : `<h2 class="faces-section-title">All Faces</h2><p class="page-lede">Meet them.</p>${faceWall(false)}`}
+    <button class="plain-row" data-action="faces-close-at-hand"><span>${closeFaces.length ? "Close at hand" : "Faces"}<small>${closeFaces.length ? "Only the Faces you kept" : "Back to your Faces"}</small></span><span aria-hidden="true">›</span></button>
     ${googleOffer}
+  </section>`;
+  }
+  // The doorway stands on the Faces the owner kept close at hand,
+  // else everyone they own in pinned-then-recent order; an account
+  // owning no one meets the side's roster the same way, one person
+  // at a time. Everything the wall carried stays: All Faces and the
+  // overflow in the stage's top corner, Start My Day, the shortlist
+  // row and the Google offer in the native scroll below.
+  stageFaces = mine.length
+    ? (closeFaces.length ? closeFaces : byPinThenActivity(mine)).map((f) => ({ name: f.name, isAtom: f.isAtom, direct: true }))
+    : (sideOrDefault() === "personal" ? ATOMS.map((a) => ({ name: a.name, isAtom: true, direct: false })) : PHOTONS.map((x) => ({ name: x.name, isAtom: false, direct: false })));
+  return `<section class="front faces-front faces-stage-front">
+    <div class="face-stage" id="face-stage">
+      <div class="stage-room" aria-hidden="false">
+        <img class="stage-plate" data-plate="a" alt="" decoding="async" draggable="false">
+        <img class="stage-plate" data-plate="b" alt="" decoding="async" draggable="false" style="opacity:0">
+        <div class="stage-contact" aria-hidden="true"></div>
+        <div class="stage-figures"></div>
+      </div>
+      <header class="stage-top">
+        <img class="stage-mark" src="/icons/icon-192.png" alt="Prism 5 Labs">
+        <div class="stage-top-actions"><button type="button" class="stage-text-btn" data-action="faces-all">All Faces</button>${moreBtn}</div>
+      </header>
+      <div class="stage-label"><div class="stage-label-text"></div><button type="button" class="stage-talk" aria-label="Talk"><span aria-hidden="true">→</span></button></div>
+    </div>
+    <div class="stage-below">
+      ${more}
+      ${dayStrip}
+      ${mine.length
+        ? closeFaces.length
+          ? `<button class="plain-row" data-action="faces-all"><span>All Faces<small>Everyone you own — and who stays close at hand</small></span><span aria-hidden="true">›</span></button>`
+          : `<button class="plain-row" data-action="faces-all"><span>Close at hand<small>Keep the Faces you use most here</small></span><span aria-hidden="true">›</span></button>`
+        : `<button class="plain-row" data-action="faces-all"><span>All Faces<small>Meet them.</small></span><span aria-hidden="true">›</span></button>`}
+      ${googleOffer}
+    </div>
   </section>`;
 }
 
@@ -1521,9 +1825,6 @@ function renderChatThread(): string {
   const switchFaces = chatableFaces();
   if (!switchFaces.some((f) => f.name === p.name))
     switchFaces.unshift({ name: p.name, label: face, isAtom });
-  const portrait = isAtom ? p.name : portraitNameOf(p);
-  const portraitImg = (size: number) =>
-    isAtom ? atomPortraitHtml(portrait, size) : portraitHtml(portrait, size);
   const customized = !isAtom && !!(state as any)?.customizations?.[p.name];
   // The owner's chosen look set tints this Photon's chat surfaces.
   // The class lives on this section only — the brand bar and bottom
@@ -1564,10 +1865,20 @@ function renderChatThread(): string {
           ${customized ? `<span class="thread-menu-info">Voice: ${esc(voiceNameOf(p.name))}</span>` : ""}
           ${threadNote ? `<span class="thread-menu-info">Note: ${esc(threadNote)}</span>` : ""}
           ${threadTags.length ? `<span class="thread-tags">${threadTags.map((tag) => `<span class="thread-tag-chip">${esc(tag)} <button class="thread-tag-remove" data-action="remove-thread-tag" data-photon="${esc(p.name)}" data-tag="${esc(tag)}" aria-label="Remove the ${esc(tag)} tag">×</button></span>`).join("")}</span>` : ""}`;
+  // Depth v9: the same room becomes the conversation — the piece
+  // standing in the doorway when she was opened, her directed
+  // figure cropped above one quiet paper sheet. No art behind a
+  // word; the switch, menu, messages and composer are the real ones.
+  const threadArt = doorwayArt && doorwayArt.name === p.name ? doorwayArt.index : artIndexForFace(p.name);
   return `
   <section class="thread${look ? ` look-${look.id}` : ""}">
+    <div class="thread-scene">
+      <img class="thread-plate" src="${roomUrl(ROOM_ART[threadArt])}" alt="" decoding="async" draggable="false">
+      ${figureHtml(p.name, isAtom, "thread-figure")}
+      <button class="thread-back" data-action="back-to-front" aria-label="Back to Faces"><span aria-hidden="true">‹</span></button>
+    </div>
+    <div class="thread-paper">
     <div class="thread-head">
-      <button class="back-btn" data-action="back-to-front">← <span>Faces</span></button>
       <div class="thread-title">
         <select id="face-switch" class="face-switch" aria-label="Choose who to chat with">${switchFaces
           .map(
@@ -1594,7 +1905,6 @@ function renderChatThread(): string {
         </div>
       </div>
     </div>
-    <div class="thread-portrait" aria-hidden="true">${portraitImg(120)}</div>
     <div class="messages" id="messages">${msgs}</div>
     <div class="composer-dock">
       <div id="chat-error" class="chat-error" hidden></div>
@@ -1607,6 +1917,7 @@ function renderChatThread(): string {
         <button class="btn small" type="submit">Look it up</button>
       </form>
       <div id="research-results" class="research-results" hidden></div>` : ""}
+    </div>
     </div>
   </section>`;
 }
@@ -1990,7 +2301,7 @@ function renderCallScreen(): string {
   return `
   <section class="call-screen">
     <button class="back-btn" data-action="end-call">← Faces</button>
-    <div class="call-hero">${portraitHtml(portraitNameOf(p), 120)}</div>
+    <div class="call-hero card-arch">${archHtml(p.name, false)}</div>
     <h2 class="page-title">Call ${esc(face)}</h2>
     <p class="page-lede">You talk, then ${esc(face)} answers out loud — not a live phone call, so ${esc(face)} can't hear you while speaking.</p>
     <p id="call-status" class="call-status" role="status">${esc(callStatusText || "Checking voice…")}</p>
@@ -3698,87 +4009,15 @@ function syncBodyLook() {
   for (const s of LOOK_SETS) document.body.classList.remove(`look-${s.id}`);
 }
 
-// ---------- Chat backgrounds: the room you talk in ----------
-// On-brand poster art behind the chat. A dozen backgrounds: every
-// tab or Face change steps to the next one in the cycle, and never
-// on a timer — the room changes when the person changes place.
-// Switching tabs (or Photons) slides the background along with the
-// view: it fades and shifts out, the art swaps mid-fade, and it slides
-// back in.
-const CHAT_BACKGROUNDS = [
-  "/chat-bg/bg-rocket.jpg",
-  "/chat-bg/bg-helmets.jpg",
-  "/chat-bg/bg-starburst.jpg",
-  "/chat-bg/bg-robot.jpg",
-  "/chat-bg/bg-saucer.jpg",
-  "/chat-bg/bg-raygun.jpg",
-  "/chat-bg/bg-car.jpg",
-  "/chat-bg/bg-pilot.jpg",
-  "/chat-bg/bg-moonbase.jpg",
-  "/chat-bg/bg-diner.jpg",
-  "/chat-bg/bg-launchpad.jpg",
-  "/chat-bg/bg-spacestation.jpg",
-];
-let bgIndex = 0;
-let lastBgKey = "";
-
-function bgSeed(): string {
-  if (tab === "chat") return activePhoton ? "photon:" + activePhoton : "chat-front";
-  return "tab:" + tab + ":" + (tab === "you" ? youView + "/" + connectionView : "");
-}
-
-// The room art lives on two stacked layers (#app-bg-a / #app-bg-b)
-// that cross-fade: the incoming picture is painted on the hidden
-// layer and fades in over the outgoing one over --t-mood, so the
-// room changes its mood slowly while the content above it has
-// already swapped instantly. No timers, no mid-fade image swap —
-// the layers simply trade opacity, and a switch mid-fade retargets
-// the same trade from wherever the opacities stand.
-let bgFront: "a" | "b" = "a";
-let bgCurrentUrl = "";
-function applyBackground(url: string): void {
-  if (url === bgCurrentUrl) return;
-  const a = document.getElementById("app-bg-a");
-  const b = document.getElementById("app-bg-b");
-  if (!a || !b) return;
-  bgCurrentUrl = url;
-  const front = bgFront === "a" ? a : b;
-  const back = bgFront === "a" ? b : a;
-  back.style.backgroundImage = `url("${url}")`;
-  // Recalc before the class flip, so the opacity transition runs
-  // from the layer's current state instead of snapping with the art.
-  void back.offsetWidth;
-  back.classList.add("is-on");
-  front.classList.remove("is-on");
-  bgFront = bgFront === "a" ? "b" : "a";
-}
-
-function nextBackground(): void {
-  bgIndex = (bgIndex + 1) % CHAT_BACKGROUNDS.length;
-  applyBackground(CHAT_BACKGROUNDS[bgIndex]);
-}
-
-function syncAppBackground(): void {
-  const bg = document.getElementById("app-bg") as HTMLElement | null;
-  if (!bg) return;
-  const key = bgSeed();
-  const changed = key !== lastBgKey;
-  lastBgKey = key;
-  if (!changed && bgCurrentUrl) return;
-  if (!bgCurrentUrl) {
-    // First paint: show the current background without advancing.
-    applyBackground(CHAT_BACKGROUNDS[bgIndex]);
-    return;
-  }
-  // Tab or Photon change: step to the next background in the cycle.
-  nextBackground();
-}
+// The old full-page chat backgrounds are retired (depth v9, Dec 14,
+// 2026): the house art lives inside the doorway only, never behind
+// a word. See the doorway module above the Faces.
 
 // A view change (tab, thread, customizer, call screen, briefing) is
 // one beat: the content swaps instantly and is simply *there* —
 // full opacity in the swap frame, no fade-in, no rise-and-settle —
 // and the slowness lives in the mood: the room art cross-fades
-// behind the new view over --t-mood (syncAppBackground), the way
+// in the doorway over --t-mood, the way
 // Loremaster's world veil does. Neil's ruling, Nov 28, 2026:
 // "Content instant, mood slow." Both earlier models are retired —
 // the two-act wait (600ms out, dead air, 600ms in) read as lag, and
@@ -3825,7 +4064,8 @@ function render() {
     tab === "chat" && !callPhotonName && !customizePhoton && !!activePhoton,
   );
   syncBodyLook();
-  syncAppBackground();
+  document.body.classList.toggle("is-stage", !!document.getElementById("face-stage"));
+  setupStage();
   // The chat input is never focused for the user: focusing it after
   // every render keeps the keyboard up and can scroll the messages
   // around. The owner taps it when they want to write.
@@ -4126,6 +4366,8 @@ document.addEventListener("click", async (e) => {
     if (wrap) {
       facesMoreOpen = wrap.classList.toggle("open");
       t.setAttribute("aria-expanded", String(facesMoreOpen));
+      if (facesMoreOpen && document.getElementById("face-stage"))
+        window.setTimeout(() => wrap.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }), 60);
     }
   } else if (action === "thread-menu-toggle") {
     const wrap = t.closest(".thread-menu") as HTMLElement | null;
@@ -5574,7 +5816,8 @@ function maybeShowChooser(): void {
   el.id = "side-chooser";
   el.className = "chooser";
   el.innerHTML = `<div class="chooser-card">
-    <img class="chooser-mark" src="/brand/gem.jpg" alt="">
+    <div class="chooser-art" aria-hidden="true"><img src="/rooms/room-starburst.webp" alt="" decoding="async"></div>
+    <img class="chooser-mark" src="/icons/icon-192.png" alt="">
     <h1>Prism 5</h1>
     <p class="chooser-lede">One assistant that does it all, and becomes a second you.</p>
     <div class="chooser-doors">

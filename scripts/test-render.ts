@@ -83,7 +83,10 @@ const pause = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 
 check("nav renders 3 tabs", await waitFor(() => qa("#nav .nav-btn").length === 3), `found ${qa("#nav .nav-btn").length}`);
 check("tabs are Faces, Store, You", qa("#nav .nav-btn").map((b) => b.textContent).join("|") === "Faces|Store|You");
-check("new person sees 12 Faces", qa("#view .face-tile").length === 12, `found ${qa("#view .face-tile").length}`);
+check("new person stands in the doorway", !!q("#face-stage") && !!q(".stage-label h1"));
+click('[data-action="faces-all"]'); await pause();
+check("All Faces holds the 12 Faces", qa("#view .face-tile").length === 12, `found ${qa("#view .face-tile").length}`);
+click('[data-action="faces-close-at-hand"]'); await pause();
 check("Faces has one overflow", qa('[data-action="faces-more-toggle"]').length === 1);
 check("conversation tools start closed", !q(".faces-more")?.classList.contains("open"));
 check("no side toggle on Faces", !q('#view [data-action="side-pick"]'));
@@ -110,7 +113,7 @@ check("full pricing explanation reachable", text("#card-modal").includes("First,
 click('#card-modal .card-close-btn'); await pause(450);
 
 tab("You"); await pause();
-check("You is plain rows", qa("#view .plain-row").length === 8, `found ${qa("#view .plain-row").length}`);
+check("You is plain rows", qa("#view .plain-row").length === 9, `found ${qa("#view .plain-row").length}`);
 click('[data-action="you-open"][data-view="connections"]');
 await waitFor(() => text("#view").includes("Google"));
 check("Connections puts Google first with rows", text("#view").indexOf("Google") < text("#view").indexOf("More connections") && qa("#view .plain-row").length === 7);
@@ -131,12 +134,14 @@ await waitFor(() => text("#toast").includes("Everything's yours now"), 8000);
 check("redeem unlocks", text("#toast").includes("Everything's yours now"));
 
 tab("Faces"); await pause();
-check("owned Faces are the home screen", qa('#view [data-action="open-face"]').length === 24, `found ${qa('#view [data-action="open-face"]').length}`);
+check("owned Faces stand in the doorway", !!q("#face-stage"));
 check("Start My Day is one quiet card", qa('[data-action="day-start"]').length === 1);
+click('.stage-text-btn'); await pause();
+check("All Faces holds everyone owned", qa('#view [data-action="open-face"]').length === 24, `found ${qa('#view [data-action="open-face"]').length}`);
 click('[data-action="open-face"][data-photon="Mabel"]');
 await waitFor(() => !!q("#chat-form"));
 check("one tap opens the thread", !!q("#chat-form") && text("#view").includes("Mabel"));
-check("superimposed portrait stays", !!q(".thread-portrait .portrait"));
+check("the room stands above the paper", !!q(".thread-scene .thread-figure") && !!q(".thread-paper"));
 const input = q("#chat-input") as HTMLInputElement;
 input.value = "Hello from the render test";
 q("#chat-form")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
@@ -157,8 +162,8 @@ window2.matchMedia = () => ({ matches: false, addEventListener: () => {}, remove
 window2.fetch = (window as any).fetch;
 window2.localStorage.setItem("prism5.accountId", accountId);
 window2.eval(js);
-await waitFor(() => window2.document.querySelectorAll(".face-tile").length === 24, 8000);
-check("boot lands on Faces", window2.document.querySelectorAll(".face-tile").length === 24 && !window2.document.querySelector("#chat-form"));
+await waitFor(() => !!window2.document.querySelector("#face-stage"), 8000);
+check("boot lands on Faces", !!window2.document.querySelector("#face-stage") && !window2.document.querySelector("#chat-form"));
 
 check("no console errors from the app", errors.length === 0, errors.join(" | ").slice(0, 500));
 console.log("done");
