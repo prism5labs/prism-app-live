@@ -1,4 +1,10 @@
 // Prism 5 service worker.
+// CACHE v118: bumped Dec 19, 2026 for copy a message — every
+// message in a conversation carries a quiet Copy button that puts
+// its plain text on the clipboard (nightly, staged). v116 was taken
+// by both still-staged Dec 15 and Dec 16 nightly branches and v117
+// by the still-staged Dec 18 branch, so this build takes v118; if
+// one of those is kept first, renumber as needed.
 // CACHE v115: bumped Dec 14, 2026 for depth v9 — the doorway
 // stage, the house art inside the arch (ten pieces, helmets and
 // pilot held out), the conversation paper and the ivory gallery.
@@ -430,7 +436,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v115";
+const CACHE = "prism5-v118";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

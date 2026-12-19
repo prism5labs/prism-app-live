@@ -2667,6 +2667,13 @@ html.read-contrast .page-title, html.read-contrast .section-title { color: #FFF6
 .shelf-mark { width: 104px; height: 104px; object-fit: cover; border-radius: var(--r-card); }
 .message-actionable { -webkit-touch-callout: none; }
 .message-actionable:focus-visible { outline: 2px solid var(--butter); outline-offset: 3px; border-radius: var(--r-field); }
+/* Copy a message (Dec 19, 2026 nightly): one quiet word under each
+   message, on the message's own side, never a labelled bar in the
+   flow. It answers with the house focus ring when reached by
+   keyboard, and the toast alone says the copy landed. */
+.msg-copy { align-self: flex-start; background: none; border: 0; padding: 2px 4px; margin-top: 2px; font: inherit; font-size: var(--t-secondary); color: var(--ink-soft); cursor: pointer; }
+.msg-copy.copy-user { align-self: flex-end; }
+.msg-copy:focus-visible { outline: 2px solid var(--butter); outline-offset: 2px; border-radius: var(--r-field); }
 @media (prefers-reduced-motion: reduce) { .face-tile { transition: none; } .face-tile:hover { transform: none; } }
 
 /* =====================================================================
