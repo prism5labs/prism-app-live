@@ -5,6 +5,7 @@
 // No provider or model names appear anywhere in the visible copy.
 
 import { api, getAccountId, setAccountId, clearAccountId } from "./api";
+import { copyMessageText, hasCopyableText } from "./messageCopy";
 import { portraitHtml } from "./ui";
 import { soundsEnabled, setSoundsEnabled, playClick, playToggle, playSwoosh } from "./sounds";
 import { SUPERNOVA, SATELLITE, UPKEEP, NOVA, PERSONAL_UPKEEP, PRODUCTS, CATEGORIES } from "../src/shared/catalog";
@@ -1844,12 +1845,22 @@ function renderChatThread(): string {
   // when focused) opens the one message action: star or unstar.
   const msgAttrs = (m: any) => typeof m.id === "number"
     ? ` tabindex="0" data-message-id="${esc(String(m.id))}" data-photon="${esc(p.name)}" data-starred="${isStarredMessage(m.id)}" aria-label="Message. Long press to ${isStarredMessage(m.id) ? "unstar" : "star"}."` : "";
+  // Copy a message (Dec 19, 2026 nightly): every message with words
+  // carries one quiet Copy button under it — the least furniture that
+  // makes the action reachable by tap, keyboard, and screen reader,
+  // where the long-press star is none of those. The button carries
+  // the message's place in threadMessages, never its text; the words
+  // are looked up at tap time, so nothing is duplicated into markup.
+  const copyBtn = (m: any, index: number) =>
+    hasCopyableText(m)
+      ? `<button type="button" class="msg-copy${m.role === "user" ? " copy-user" : ""}" data-action="copy-message" data-message-index="${index}" aria-label="Copy this message">Copy</button>`
+      : "";
   const msgs = threadMessages.length
     ? threadMessages
-        .map((m: any) =>
+        .map((m: any, index: number) =>
           m.role === "user"
-            ? `<div class="msg-row message-actionable"${msgAttrs(m)}><div class="msg user"><p>${esc(m.content)}</p></div></div>`
-            : `<div class="msg-row message-actionable"${msgAttrs(m)}>${botMsg(m.content, !!m.streaming)}</div>`,
+            ? `<div class="msg-row message-actionable"${msgAttrs(m)}><div class="msg user"><p>${esc(m.content)}</p></div>${copyBtn(m, index)}</div>`
+            : `<div class="msg-row message-actionable"${msgAttrs(m)}>${botMsg(m.content, !!m.streaming)}${copyBtn(m, index)}</div>`,
         )
         .join("")
     // Empty thread: the helper introduces itself, who it is and what it
@@ -4251,6 +4262,35 @@ async function reloadMessages() {
 let messagePressTimer: number | null = null;
 let messagePressStart: { x: number; y: number } | null = null;
 let messagePressFiredAt = 0;
+// Copy a message (Dec 19, 2026 nightly): the fallback writer for
+// browsers and contexts where the async clipboard refuses — a hidden
+// textarea and execCommand, the long-standing path. It lives here
+// because it owns DOM; the decision of what text to copy and which
+// writer to try first lives in client/messageCopy.ts. Nothing is
+// stored and nothing is sent: the words go to the clipboard only.
+function legacyCopyFallback(text: string): boolean {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  try {
+    area.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+  }
+}
+async function copyThreadMessage(index: number) {
+  const m = threadMessages[index];
+  if (!m || !hasCopyableText(m)) return;
+  const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
+  const ok = await copyMessageText(m, clipboard, legacyCopyFallback);
+  toast(ok ? "Copied." : "That didn't copy. Try again.", ok ? "ok" : "err");
+}
 async function toggleMessageStar(el: HTMLElement) {
   const name = el.dataset.photon || ""; const messageId = Number(el.dataset.messageId || "");
   if (!name || !Number.isInteger(messageId) || messageId <= 0) return;
@@ -4265,6 +4305,7 @@ function clearMessagePress() {
   messagePressTimer = null; messagePressStart = null;
 }
 document.addEventListener("pointerdown", (e) => {
+  if ((e.target as HTMLElement).closest?.(".msg-copy")) return;
   const el = (e.target as HTMLElement).closest(".message-actionable[data-message-id]") as HTMLElement | null;
   if (!el || e.button > 0) return;
   clearMessagePress(); messagePressStart = { x: e.clientX, y: e.clientY };
@@ -4275,6 +4316,7 @@ document.addEventListener("pointermove", (e) => {
 });
 for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, clearMessagePress);
 document.addEventListener("contextmenu", (e) => {
+  if ((e.target as HTMLElement).closest?.(".msg-copy")) return;
   const el = (e.target as HTMLElement).closest(".message-actionable[data-message-id]") as HTMLElement | null;
   if (!el) return;
   e.preventDefault();
@@ -4282,6 +4324,7 @@ document.addEventListener("contextmenu", (e) => {
   clearMessagePress(); messagePressFiredAt = Date.now(); void toggleMessageStar(el);
 });
 document.addEventListener("keydown", (e) => {
+  if ((e.target as HTMLElement).closest?.(".msg-copy")) return;
   const el = (e.target as HTMLElement).closest?.(".message-actionable[data-message-id]") as HTMLElement | null;
   if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void toggleMessageStar(el); }
 });
@@ -4843,6 +4886,12 @@ document.addEventListener("click", async (e) => {
       }
       render();
     }
+  } else if (action === "copy-message") {
+    // No re-render: copying changes nothing on the page, and a render
+    // would lose the reader's scroll place for a toast's sake.
+    const rawIndex = t.dataset.messageIndex;
+    const index = rawIndex === undefined || rawIndex === "" ? -1 : Number(rawIndex);
+    if (Number.isInteger(index) && index >= 0) await copyThreadMessage(index);
   } else if (action === "star-message" || action === "unstar-message") {
     const name = t.dataset.photon || "";
     const messageId = Number(t.dataset.messageId || "");
