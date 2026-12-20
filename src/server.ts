@@ -22,6 +22,7 @@ import {
   deleteDeletedThreadForever,
   listThreadUnread,
   markThreadRead,
+  markThreadUnread,
   listUnreadConversations,
   markAllThreadsRead,
   listThreadReads,
@@ -1464,6 +1465,29 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
     if (!isChatName(photon)) return bad("unknown photon", 400);
     const lastReadMessageId = markThreadRead(accountId, photon);
+    return json({
+      ok: true,
+      photon,
+      lastReadMessageId,
+      unread: listThreadUnread(accountId).filter((x) => isChatName(x.name)),
+    });
+  }
+
+  // POST /api/threads/:name/unread — mark one Photon or Atom
+  // conversation unread again: the marker moves back to just
+  // before its newest assistant message, so exactly that message
+  // counts as unread. Same account and name checks as the read
+  // route. A conversation with no assistant message is a clean
+  // no-op; the answer carries the standing marker and the
+  // account's remaining unread, so the client never has to guess.
+  const threadUnreadMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/unread$/);
+  if (threadUnreadMatch && method === "POST") {
+    const photon = threadUnreadMatch[1];
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    const lastReadMessageId = markThreadUnread(accountId, photon);
     return json({
       ok: true,
       photon,

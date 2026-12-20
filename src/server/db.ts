@@ -1378,6 +1378,39 @@ export function markThreadRead(accountId: string, name: string): number {
   return row.last_read_message_id;
 }
 
+// Mark one conversation unread again: the marker moves back to
+// just before the newest assistant message, so exactly that newest
+// Face message counts as unread. Unlike markThreadRead this MAY
+// move the marker backward — that is the point. A conversation
+// with no assistant message is a clean no-op: no marker is created
+// or moved, and the standing marker is returned (0 if none).
+export function markThreadUnread(accountId: string, name: string): number {
+  const newestAssistant = db
+    .query(
+      `SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE account_id = ? AND photon = ? AND role = 'assistant'`,
+    )
+    .get(accountId, name) as { id: number };
+  if (newestAssistant.id === 0) {
+    const standing = db
+      .query(`SELECT last_read_message_id FROM thread_reads WHERE account_id = ? AND name = ?`)
+      .get(accountId, name) as { last_read_message_id: number } | null;
+    return standing?.last_read_message_id ?? 0;
+  }
+  const previous = db
+    .query(
+      `SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE account_id = ? AND photon = ? AND id < ?`,
+    )
+    .get(accountId, name, newestAssistant.id) as { id: number };
+  const marker = previous.id;
+  db.query(
+    `INSERT INTO thread_reads (account_id, name, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(account_id, name) DO UPDATE SET
+       last_read_message_id = excluded.last_read_message_id,
+       updated_at = excluded.updated_at`,
+  ).run(accountId, name, marker, new Date().toISOString());
+  return marker;
+}
+
 // The unread list behind the badges: one row per conversation with
 // unseen assistant messages, carrying the newest unseen line (as a
 // short snippet, never the whole message) and when it landed, most

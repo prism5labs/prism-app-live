@@ -1,4 +1,7 @@
 // Prism 5 service worker.
+// CACHE v119: bumped Dec 20, 2026 for mark as unread — a
+// conversation can be marked unread again from its overflow menu,
+// so exactly its newest Face message badges again (nightly, staged).
 // CACHE v118: bumped Dec 19, 2026 for copy a message — every
 // message in a conversation carries a quiet Copy button that puts
 // its plain text on the clipboard (nightly, staged). v116 was taken
@@ -436,7 +439,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v118";
+const CACHE = "prism5-v119";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

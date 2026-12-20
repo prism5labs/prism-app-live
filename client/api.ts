@@ -227,6 +227,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId() }),
     }),
+  markThreadUnread: (photon: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/unread`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId() }),
+    }),
   // Delete a conversation: out of the standing tables for this
   // account only, and held whole for 30 days in recently deleted.
   // The Face itself and its customization stay.

@@ -203,6 +203,17 @@ async function markThreadSeen(name: string): Promise<void> {
     unreadConversations = unreadConversations.filter((x) => x.name !== name);
   }
 }
+
+// Marking a conversation unread again, from its overflow menu: the
+// server moves the marker back and answers with what is now unread.
+async function markThreadUnseen(name: string): Promise<any> {
+  const r = await api.markThreadUnread(name);
+  if (r && r.ok && Array.isArray(r.unread)) {
+    threadUnreadList = r.unread;
+    await loadThreadUnread();
+  }
+  return r;
+}
 let threadNote = "";
 
 async function loadThreadNote(name: string): Promise<void> {
@@ -1904,6 +1915,7 @@ function renderChatThread(): string {
         <div class="thread-menu-list">
           ${menuInfo}
           <button class="btn small" data-action="research-toggle">Look something up</button>
+          <button class="btn small" data-action="mark-thread-unread" data-photon="${esc(p.name)}">Mark as unread</button>
           <button class="btn small" data-action="edit-thread-title" data-photon="${esc(p.name)}">Rename</button>
           <button class="btn small" data-action="edit-thread-note" data-photon="${esc(p.name)}">Note</button>
           <button class="btn small" data-action="add-thread-tag" data-photon="${esc(p.name)}">Tag</button>
@@ -4855,6 +4867,17 @@ document.addEventListener("click", async (e) => {
             ? [...closeAtHandFaces, name]
             : closeAtHandFaces.filter((x) => x !== name);
         toast(keeping ? `${labelForName(name)} is close at hand.` : `${labelForName(name)} removed from Close at hand.`);
+      } else {
+        toast(r?.message || "That didn't work. Try again.", "err");
+      }
+      render();
+    }
+  } else if (action === "mark-thread-unread") {
+    const name = t.dataset.photon || "";
+    if (name) {
+      const r = await markThreadUnseen(name);
+      if (r && r.ok) {
+        toast("Marked as unread.");
       } else {
         toast(r?.message || "That didn't work. Try again.", "err");
       }
