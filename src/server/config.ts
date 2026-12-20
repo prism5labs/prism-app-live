@@ -2,6 +2,26 @@
 // API keys and OAuth credentials come from env vars (set in the Render
 // dashboard), never from files in this repo.
 
+// Anthropic retired Claude Sonnet 4.5 on Nov 30, 2026. The code default
+// moved to the replacement on Nov 15, 2026 (commit 308154b), but a stale
+// ANTHROPIC_MODEL override in the Render dashboard naming the retired
+// model would still send every chat call to a dead model — the same
+// stacked fault that broke Supernova on Dec 19, 2026. Normalise the
+// override exactly as Nova and Supernova do: unset, empty, or a retired
+// model (alias or dated id) resolves to the current default; any other
+// deliberate model choice passes through untouched.
+export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
+const RETIRED_ANTHROPIC_MODELS = new Set([
+  "claude-sonnet-4-5",
+  "claude-sonnet-4-5-20250929",
+]);
+export const resolveAnthropicModel = (raw: string | undefined): string => {
+  const model = (raw ?? "").trim();
+  return !model || RETIRED_ANTHROPIC_MODELS.has(model)
+    ? DEFAULT_ANTHROPIC_MODEL
+    : model;
+};
+
 export const config = {
   port: Number(process.env.PORT || 10000),
   dataDir: process.env.DATA_DIR || "./data",
@@ -9,7 +29,7 @@ export const config = {
   // Anthropic: the chat brain. No key means the app serves the shell and
   // history, and new replies say the brain is not connected. Never commit a key.
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || "",
-  anthropicModel: process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5",
+  anthropicModel: resolveAnthropicModel(process.env.ANTHROPIC_MODEL),
   anthropicBaseUrl: process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com",
   // Google Gemini: a temporary free bridge brain. The free tier needs no
   // card (key from Google AI Studio) and is only used when no Anthropic

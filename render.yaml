@@ -18,7 +18,9 @@ services:
       # ANTHROPIC_API_KEY: set in the Render dashboard (never in this file).
       # Enables live chat replies. Without it the app serves the shell and
       # chat history, and new replies answer "brain not connected".
-      # ANTHROPIC_MODEL: optional, default claude-sonnet-4-5.
+      # ANTHROPIC_MODEL: optional, default claude-sonnet-5-5 (a stale
+      # override naming the retired claude-sonnet-4-5 is normalised to
+      # the default in src/server/config.ts).
       # FREE_CODE: the friends-and-family redeem code. No default; when
       # unset, no free code works. Set in the Render dashboard, never here.
       # GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REDIRECT_URI:
