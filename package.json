@@ -1,5 +1,5 @@
 {
-  "description": "Prism 5 — standalone PWA (Bun + TypeScript, zero runtime dependencies). Rebuilt outside the Muse artifact system so we own every file.",
+  "description": "Prism 5 \u2014 standalone PWA (Bun + TypeScript, zero runtime dependencies). Rebuilt outside the Muse artifact system so we own every file.",
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
     "bun-types": "^1.4.0",
@@ -10,7 +10,7 @@
   "private": true,
   "scripts": {
     "build": "bun run build:client",
-    "test": "bun test test/newsletter.test.ts && bun test test/facts.test.ts && bun test test/invites.test.ts && bun test test/hardening.test.ts && bun test test/recently-deleted.test.ts && bun test test/recently-deleted-http.test.ts && bun test test/message-copy.test.ts && bun test test/brain-model.test.ts && bun test/download-gate.ts",
+    "test": "bun test test/newsletter.test.ts && bun test test/facts.test.ts && bun test test/invites.test.ts && bun test test/hardening.test.ts && bun test test/recently-deleted.test.ts && bun test test/recently-deleted-http.test.ts && bun test test/message-copy.test.ts && bun test test/brain-model.test.ts && bun test test/thread-unread.test.ts && bun test/download-gate.ts",
     "build:client": "bun build client/main.ts --outdir public --target browser --minify",
     "dev": "bun --watch src/server.ts",
     "gen-catalog": "bun scripts/gen-catalog.ts",
