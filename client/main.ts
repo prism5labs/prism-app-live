@@ -204,6 +204,32 @@ async function markThreadSeen(name: string): Promise<void> {
   }
 }
 
+// The notifications feed (Dec 22, 2026): what the checks found —
+// email, texts, calendar items, reminders come due — stored on the
+// server with read state, behind the header bell and the You tab's
+// Notifications screen. New replies are not stored here; they ride
+// unreadConversations above, and the screen lists the two together.
+let notificationsList: { id: number; kind: string; channel: string; title: string; body: string; created_at: string; read_at: string | null }[] = [];
+let notificationsUnread = 0;
+let notificationsLoaded = false;
+let notificationsReadAllArmed = false;
+
+async function loadNotifications(): Promise<void> {
+  const r = await api.notifications();
+  if (r && r.ok && Array.isArray(r.notifications)) {
+    notificationsList = r.notifications;
+    notificationsUnread = typeof r.unread === "number" ? r.unread : 0;
+    notificationsLoaded = true;
+    if (!notificationsList.some((n) => !n.read_at)) notificationsReadAllArmed = false;
+  }
+}
+
+// The bell's number: every stored finding still unread, plus every
+// unseen Face message — one count for everything that needs the owner.
+function notificationsBadgeCount(): number {
+  return notificationsUnread + unreadConversations.reduce((n, x) => n + x.count, 0);
+}
+
 // Marking a conversation unread again, from its overflow menu: the
 // server moves the marker back and answers with what is now unread.
 async function markThreadUnseen(name: string): Promise<any> {
@@ -3565,6 +3591,75 @@ function redeemCard(): string {
     <p id="redeem-msg" class="fine"></p></div>`;
 }
 
+// ---------- Notifications (Dec 22, 2026) ----------
+// One screen for everything that needs the owner: new replies first
+// (the unread conversations — tapping one opens it, which is also
+// what marks it read), then what the checks found (the stored feed —
+// tapping a row marks it read; a reminder row also opens Reminders).
+// At the foot, phone taps in context: when push is set up but this
+// device is not subscribed, the screen says plainly what a tap would
+// bring and offers the button — the browser's permission prompt only
+// ever follows that tap (the existing push-toggle flow), never a
+// page load or a first open.
+function notificationChannelLabel(channel: string): string {
+  if (channel === "reminder") return "Reminder";
+  if (channel.startsWith("gmail")) return "Email";
+  if (channel === "texts") return "Text";
+  if (channel === "calendar") return "Calendar";
+  return "Check";
+}
+
+function renderNotifications(): string {
+  if (!notificationsLoaded) {
+    return `<div class="card"><p class="fine">Loading…</p></div>`;
+  }
+  const repliesHtml = unreadConversations.length
+    ? `<h3>New replies</h3>${unreadConversations
+        .map(
+          (u) => `<button class="inbox-msg" data-action="search-open-thread" data-photon="${esc(String(u.name || ""))}"><span class="inbox-subject">${esc(displayTitleForName(String(u.name || "")))}</span><span class="inbox-snippet">${esc(String(u.snippet || ""))}</span><span class="inbox-meta">${u.count} unread ${u.count === 1 ? "message" : "messages"} · ${esc(fmtWhen(String(u.created_at || "")))}</span></button>`,
+        )
+        .join("")}`
+    : "";
+  const activityHtml = notificationsList.length
+    ? `<h3>From your checks</h3>${notificationsList
+        .map(
+          (n) => `<button class="inbox-msg" data-action="notification-open" data-id="${n.id}" data-kind="${esc(n.kind)}"><span class="inbox-subject">${esc(n.title)}</span>${n.body ? `<span class="inbox-snippet">${esc(n.body)}</span>` : ""}<span class="inbox-meta">${esc(notificationChannelLabel(n.channel))} · ${esc(fmtWhen(n.created_at))}${n.read_at ? "" : " · Unread"}</span></button>`,
+        )
+        .join("")}`
+    : "";
+  const emptyHtml =
+    !unreadConversations.length && !notificationsList.length
+      ? `<p class="fine">Nothing needs you right now. When a check finds something — or a Face writes while you're away — it lands here.</p>`
+      : "";
+  const anythingUnread =
+    unreadConversations.length > 0 || notificationsList.some((n) => !n.read_at);
+  const readAllHtml = anythingUnread
+    ? notificationsReadAllArmed
+      ? `<p class="fine">Mark everything read? The conversations and findings stay exactly as they are — only the badges clear.</p>
+         <div class="row"><button class="btn primary" data-action="notifications-read-all-confirm">Yes, mark all read</button><button class="btn" data-action="notifications-read-all-cancel">Keep the badges</button></div>`
+      : `<div class="row"><button class="btn" data-action="notifications-read-all-arm">Mark all read</button></div>`
+    : "";
+  let tapsHtml = "";
+  if (pushData) {
+    if (!pushData.configured) {
+      tapsHtml = `<h3>Phone taps</h3><p class="fine">Phone taps aren't available yet — everything a check finds still lands here and in your conversations.</p>`;
+    } else if (pushData.subscribed) {
+      tapsHtml = `<h3>Phone taps</h3><p><span class="owned-badge">Phone taps on</span> This device gets a tap when a check finds something new.</p>`;
+    } else if (typeof Notification !== "undefined" && Notification.permission === "denied") {
+      tapsHtml = `<h3>Phone taps</h3><p class="fine">Notifications are turned off for this app in this device's settings, so no tap can reach it — everything a check finds still lands here.</p>`;
+    } else {
+      tapsHtml = `<h3>Phone taps</h3><p class="fine">Want a tap on this device the moment a check finds something new? Turning phone taps on asks your permission first — nothing is sent anywhere without it.</p><button class="btn primary" data-action="push-toggle">Turn phone taps on</button>`;
+    }
+  }
+  return `<div class="card">
+    ${emptyHtml}
+    ${repliesHtml}
+    ${activityHtml}
+    ${readAllHtml}
+    ${tapsHtml}
+  </div>`;
+}
+
 // ---------- Proactive checks, reminders, push (Step 3) ----------
 function fmtTime(iso: string | null | undefined): string {
   if (!iso) return "never";
@@ -3987,6 +4082,7 @@ function renderYou(): string {
   if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
   if (youView === "own") return smallScreen("What you own", "you-back", `${renderPurchases()}${redeemCard()}`);
   if (youView === "memory") return smallScreen("Memory", "you-back", `${renderProfile()}${renderMemoryImport()}${renderFacts()}`);
+  if (youView === "notifications") return smallScreen("Notifications", "you-back", renderNotifications());
   if (youView === "reminders") return smallScreen("Reminders", "you-back", renderProactive());
   if (youView === "reading") return smallScreen("Reading and sound", "you-back", `${readabilityCard()}${soundsCard()}`);
   if (youView === "invite") return smallScreen("Invite", "you-back", renderInvites());
@@ -3997,6 +4093,7 @@ function renderYou(): string {
     ${rowButton("you-open", "account", "Account")}
     ${rowButton("you-open", "own", "What you own")}
     ${rowButton("you-open", "memory", "Memory")}
+    ${rowButton("you-open", "notifications", "Notifications", notificationsBadgeCount() ? `${notificationsBadgeCount()} unread` : "")}
     ${rowButton("you-open", "reminders", "Reminders")}
     ${rowButton("you-open", "reading", "Reading and sound")}
     ${rowButton("you-open", "invite", "Invite")}
@@ -4020,6 +4117,22 @@ function renderNav() {
     .join("");
   const headerName = document.getElementById("app-header-name");
   if (headerName) headerName.textContent = state?.displayName || "Prism 5";
+  // The bell's badge rides on every render, so a finding or a reply
+  // that lands while the owner is looking elsewhere is counted the
+  // next time anything re-renders — no polling, no silent change.
+  const bellBadge = document.getElementById("notifications-badge");
+  const bell = document.getElementById("notifications-bell");
+  const bellCount = notificationsBadgeCount();
+  if (bellBadge) {
+    bellBadge.textContent = bellCount > 99 ? "99+" : String(bellCount);
+    bellBadge.hidden = bellCount === 0;
+  }
+  if (bell) {
+    bell.setAttribute(
+      "aria-label",
+      bellCount ? `Notifications, ${bellCount} unread` : "Notifications",
+    );
+  }
 }
 
 // A Photon's look tints its thread's surfaces only (readability spec
@@ -4106,6 +4219,7 @@ async function refreshState(): Promise<boolean> {
     await loadThreadTagsList();
     await loadStarredMessagesList();
     await loadThreadUnread();
+    await loadNotifications();
     await loadRecentlyDeleted();
     await loadCloseAtHandFaces();
     // The side lives on the account: the account wins over the device
@@ -4364,6 +4478,7 @@ const SWOOSH_ACTIONS = new Set([
   "open-face",
   "you-open",
   "you-back",
+  "notifications-open",
   "connection-open",
   "connection-back",
   "store-shelf-toggle",
@@ -4481,6 +4596,20 @@ document.addEventListener("click", async (e) => {
   } else if (action === "you-open") {
     youView = t.dataset.view || ""; connectionView = "";
     if (youView === "connections") loadConnected().then(render);
+    if (youView === "notifications") {
+      loadNotifications().then(render);
+      loadThreadUnread().then(render);
+    }
+    render(); window.scrollTo(0, 0);
+  } else if (action === "notifications-open") {
+    // The header bell: the same Notifications screen the You tab
+    // lists, reached from anywhere. Fresh lists load behind the swap.
+    tab = "you"; youView = "notifications"; connectionView = "";
+    activePhoton = null; customizePhoton = null; dayOpen = false;
+    if (callPhotonName) endCall();
+    loadYou().then(render);
+    loadNotifications().then(render);
+    loadThreadUnread().then(render);
     render(); window.scrollTo(0, 0);
   } else if (action === "you-back") {
     youView = ""; connectionView = ""; render(); window.scrollTo(0, 0);
@@ -5215,6 +5344,41 @@ document.addEventListener("click", async (e) => {
     const name = t.dataset.photon || "";
     dayOpen = false;
     if (name) openThread(name);
+  } else if (action === "notification-open") {
+    const id = Number(t.dataset.id || "");
+    const row = notificationsList.find((n) => n.id === id);
+    if (row && !row.read_at) {
+      const r = await api.notificationRead(id);
+      if (r && r.ok) {
+        row.read_at = new Date().toISOString();
+        if (typeof r.unread === "number") notificationsUnread = r.unread;
+      }
+    }
+    // A reminder finding opens the Reminders screen, where the
+    // reminder itself can be marked done; other findings have
+    // nowhere deeper to go — the row already carries the whole item.
+    if (t.dataset.kind === "reminder") {
+      youView = "reminders";
+      loadYou().then(render);
+    }
+    render();
+  } else if (action === "notifications-read-all-arm") {
+    notificationsReadAllArmed = true;
+    render();
+  } else if (action === "notifications-read-all-cancel") {
+    notificationsReadAllArmed = false;
+    render();
+  } else if (action === "notifications-read-all-confirm") {
+    const [a, b] = await Promise.all([api.notificationsReadAll(), api.markAllThreadsRead()]);
+    notificationsReadAllArmed = false;
+    if (a && a.ok && b && b.ok) {
+      await loadNotifications();
+      await loadThreadUnread();
+      toast("All caught up — every badge is clear.");
+    } else {
+      toast("That didn't clear. Try again.", "err");
+    }
+    render();
   } else if (action === "mark-all-read-arm") {
     markAllReadArmed = true;
     render();

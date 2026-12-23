@@ -408,6 +408,21 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId(), kind, id, action, ...(extra || {}) }),
     }),
+  // The notifications feed (Dec 22, 2026): what the checks found,
+  // stored server-side with read state. New replies ride the thread
+  // unread list above; the Notifications screen lists both.
+  notifications: () =>
+    req(`/api/notifications?accountId=${encodeURIComponent(getAccountId())}`),
+  notificationRead: (id: number) =>
+    req("/api/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), id }),
+    }),
+  notificationsReadAll: () =>
+    req("/api/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), all: true }),
+    }),
   pushStatus: () => req(`/api/push/status?accountId=${encodeURIComponent(getAccountId())}`),
   pushSubscribe: (subscription: unknown) =>
     req("/api/push/subscribe", {

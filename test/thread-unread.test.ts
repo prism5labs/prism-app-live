@@ -195,6 +195,6 @@ describe("mark as unread: source wiring", () => {
     expect(mainSrc).toContain("Mark as unread");
     expect(mainSrc).toContain('toast("Marked as unread.")');
     expect(mainSrc).toContain("api.markThreadUnread(name)");
-    expect(swSrc).toContain('const CACHE = "prism5-v120"');
+    expect(swSrc).toContain('const CACHE = "prism5-v122"');
   });
 });
