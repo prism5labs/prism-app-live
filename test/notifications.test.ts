@@ -184,6 +184,6 @@ describe("notifications: source wiring", () => {
     // The permission ask is contextual: it rides the existing
     // push-toggle tap inside the screen, never a load-time prompt.
     expect(mainSrc).toContain("Turn phone taps on");
-    expect(swSrc).toContain('const CACHE = "prism5-v122"');
+    expect(swSrc).toContain('const CACHE = "prism5-v124"');
   });
 });

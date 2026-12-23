@@ -6069,6 +6069,25 @@ function hideChooser(): void {
   document.getElementById("side-chooser")?.remove();
 }
 
+// ---------- Boot screen (Dec 22, 2026) ----------
+// The cover in index.html stands over the app from the first paint
+// while boot loads everything behind it. It comes down here, the
+// moment the first render has landed — a 600ms fade, then the node
+// is removed. Two backstops keep it from ever trapping anyone: the
+// 9s timer below (boot stalled somewhere in this bundle) and the
+// independent 12s failsafe inline in index.html (this bundle never
+// ran at all).
+let bootScreenGone = false;
+function dismissBootScreen(): void {
+  if (bootScreenGone) return;
+  bootScreenGone = true;
+  const el = document.getElementById("boot-screen");
+  if (!el) return;
+  el.classList.add("boot-done");
+  window.setTimeout(() => el.remove(), 700);
+}
+window.setTimeout(dismissBootScreen, 9000);
+
 // ---------- Boot ----------
 (async function init() {
   const params = new URLSearchParams(location.search);
@@ -6189,6 +6208,7 @@ function hideChooser(): void {
       await refreshState();
       render();
       maybeShowChooser();
+      dismissBootScreen();
     }, 5000);
   }
   // Referral claim (Stage 3): a parked invite code is claimed once
@@ -6227,6 +6247,8 @@ function hideChooser(): void {
   }
   render();
   maybeShowChooser();
+  // The first render has landed: the boot cover comes down.
+  dismissBootScreen();
   // Faces first (Neil, Dec 10, 2026): portraits are the home screen; no thread auto-opens.
   const gmail = gmailParam;
   if (gmail === "connected") toast("Gmail account connected.");
