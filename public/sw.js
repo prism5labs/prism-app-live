@@ -1,4 +1,11 @@
 // Prism 5 service worker.
+// CACHE v123: bumped Dec 22, 2026 for the phone-taps fix — the
+// push-capability check is now one shared helper, and where this
+// viewer cannot do phone taps at all (an in-app browser has no
+// Push API) the Notifications screen and the Checks & reminders
+// card say so and name the working route — open the app in
+// Chrome, or install it — instead of offering a button that
+// dead-ends in a toast.
 // CACHE v122: bumped Dec 22, 2026 for in-app notifications — a bell
 // in the header and a Notifications screen listing new replies and
 // what the checks found, with read state kept on the server. v121
@@ -445,7 +452,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v122";
+const CACHE = "prism5-v123";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

@@ -184,6 +184,13 @@ describe("notifications: source wiring", () => {
     // The permission ask is contextual: it rides the existing
     // push-toggle tap inside the screen, never a load-time prompt.
     expect(mainSrc).toContain("Turn phone taps on");
-    expect(swSrc).toContain('const CACHE = "prism5-v122"');
+    // One shared capability helper judges this device for the
+    // screen, the Checks & reminders card, and the toggle itself;
+    // a viewer with no Push API gets the working route (open in
+    // Chrome, or install), never the old dead-end toast.
+    expect(mainSrc).toContain("function phoneTapsCapable()");
+    expect(mainSrc).toContain("Open this app in Chrome, or install it from Chrome");
+    expect(mainSrc).not.toContain("This phone can't do phone taps.");
+    expect(swSrc).toContain('const CACHE = "prism5-v123"');
   });
 });
