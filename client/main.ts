@@ -3645,6 +3645,8 @@ function renderNotifications(): string {
       tapsHtml = `<h3>Phone taps</h3><p class="fine">Phone taps aren't available yet — everything a check finds still lands here and in your conversations.</p>`;
     } else if (pushData.subscribed) {
       tapsHtml = `<h3>Phone taps</h3><p><span class="owned-badge">Phone taps on</span> This device gets a tap when a check finds something new.</p>`;
+    } else if (!phoneTapsCapable()) {
+      tapsHtml = `<h3>Phone taps</h3><p class="fine">Phone taps need a real browser, and this viewer isn't one — an in-app browser can't take them. Open this app in Chrome, or install it from Chrome, and turn phone taps on there. Everything a check finds still lands here.</p>`;
     } else if (typeof Notification !== "undefined" && Notification.permission === "denied") {
       tapsHtml = `<h3>Phone taps</h3><p class="fine">Notifications are turned off for this app in this device's settings, so no tap can reach it — everything a check finds still lands here.</p>`;
     } else {
@@ -3703,6 +3705,8 @@ function renderProactive(): string {
     pushHtml = `<p class="fine">Phone taps aren't available yet — checks and reminders still work without them.</p>`;
   } else if (push.subscribed) {
     pushHtml = `<p><span class="owned-badge">Phone taps on</span> This device gets a tap when a check finds something new.</p><button class="btn small" data-action="push-toggle">Turn phone taps off</button>`;
+  } else if (!phoneTapsCapable()) {
+    pushHtml = `<p class="fine">Phone taps need a real browser, and this viewer isn't one — an in-app browser can't take them. Open this app in Chrome, or install it from Chrome, and turn phone taps on there.</p>`;
   } else {
     pushHtml = `<p class="fine">Phone taps are set up, but this device isn't set up yet.</p><button class="btn primary" data-action="push-toggle">Turn phone taps on</button>`;
   }
@@ -3753,6 +3757,17 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+// Phone taps ride the Web Push API. It exists in a real browser —
+// Chrome, in a plain tab or as the installed app; no install is
+// demanded — and nowhere else: an in-app browser (the viewer another
+// app opens a link inside) has no PushManager at all, and no
+// permission prompt or subscription attempt can change that. One
+// helper, so the Notifications screen, the Checks & reminders card,
+// and the toggle itself all judge this device the same way.
+function phoneTapsCapable(): boolean {
+  return "serviceWorker" in navigator && "PushManager" in window;
+}
+
 async function togglePush() {
   if (!pushData) return;
   if (pushData.subscribed) {
@@ -3786,8 +3801,8 @@ async function togglePush() {
     toast("Phone taps aren't available yet.", "err");
     return;
   }
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    toast("This phone can't do phone taps.", "err");
+  if (!phoneTapsCapable()) {
+    toast("Phone taps need a real browser — open the app in Chrome (or install it from Chrome) and turn them on there.", "err");
     return;
   }
   let permission: NotificationPermission = "default";
