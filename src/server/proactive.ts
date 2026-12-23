@@ -61,6 +61,27 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (account_id, endpoint)
 );
+-- The in-app notifications feed (Dec 22, 2026): one row per finding a
+-- check cycle surfaces — a Gmail, text or calendar item, or a reminder
+-- that came due — kept with its read state so the owner's Notifications
+-- screen can list what the checks found and what is still unread, long
+-- after the phone tap and the thread briefing have scrolled past.
+-- Findings are recorded once, when the cycle first surfaces them (the
+-- same seen_state diff that gates the push), so a restart or a later
+-- cycle never writes a finding twice. New replies in conversations are
+-- NOT rows here: they already carry their own unread markers
+-- (thread_reads in db.ts) and the client lists both side by side.
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_account ON notifications (account_id, id);
 `);
 
 // --- Small local helpers (server.ts has its own; this module must not
@@ -186,6 +207,86 @@ function dueReminders(accountId: string, nowIso: string): Reminder[] {
     )
     .all(accountId, nowIso) as any[];
   return rows.map(rowToReminder);
+}
+
+// --- Notifications feed ---
+// The stored half of the Notifications screen: what the checks found,
+// newest first, with read state. The reply half (unseen Face messages)
+// lives in db.ts thread_reads and is listed by the client alongside.
+export type AppNotification = {
+  id: number;
+  kind: string;
+  channel: string;
+  title: string;
+  body: string;
+  created_at: string;
+  read_at: string | null;
+};
+
+// How many findings one account's feed keeps. Older rows past the cap
+// are pruned on insert — read or not, a finding from months ago is not
+// something the owner still needs brought to them.
+const NOTIFICATIONS_KEEP = 100;
+
+export function recordNotifications(accountId: string, items: NewItem[]): number {
+  if (!items.length) return 0;
+  const now = new Date().toISOString();
+  const insert = db.query(
+    `INSERT INTO notifications (account_id, kind, channel, title, body, created_at, read_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+  );
+  let written = 0;
+  for (const item of items) {
+    insert.run(
+      accountId,
+      item.channel === "reminder" ? "reminder" : "activity",
+      item.channel,
+      item.summary,
+      item.detail || "",
+      now,
+    );
+    written++;
+  }
+  db.query(
+    `DELETE FROM notifications WHERE account_id = ? AND id NOT IN
+       (SELECT id FROM notifications WHERE account_id = ? ORDER BY id DESC LIMIT ?)`,
+  ).run(accountId, accountId, NOTIFICATIONS_KEEP);
+  return written;
+}
+
+export function listNotifications(accountId: string, limit = 50): AppNotification[] {
+  const rows = db
+    .query(
+      `SELECT id, kind, channel, title, body, created_at, read_at FROM notifications
+       WHERE account_id = ? ORDER BY id DESC LIMIT ?`,
+    )
+    .all(accountId, Math.max(1, Math.min(limit, NOTIFICATIONS_KEEP))) as AppNotification[];
+  return rows;
+}
+
+export function countUnreadNotifications(accountId: string): number {
+  const row = db
+    .query(`SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL`)
+    .get(accountId) as { n: number } | null;
+  return row?.n ?? 0;
+}
+
+// Mark one stored notification read. Account-scoped: another account's
+// row cannot be reached by id. Returns false when no such row stands.
+export function markNotificationRead(accountId: string, id: number): boolean {
+  const res = db
+    .query(`UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE account_id = ? AND id = ?`)
+    .run(new Date().toISOString(), accountId, id);
+  return res.changes > 0;
+}
+
+// Mark every stored notification read at once. Returns how many were
+// unread when the call landed.
+export function markAllNotificationsRead(accountId: string): number {
+  const res = db
+    .query(`UPDATE notifications SET read_at = ? WHERE account_id = ? AND read_at IS NULL`)
+    .run(new Date().toISOString(), accountId);
+  return res.changes;
 }
 
 // --- Push subscriptions ---
@@ -730,6 +831,17 @@ export async function runCheckCycle(accountId: string): Promise<CheckResult> {
   // turned up, only to the owner's own subscribed devices.
   let push: CheckResult["push"] = null;
   if (newTotal > 0) {
+    // The same findings, kept in the notifications feed so the owner's
+    // Notifications screen can list them (and what is still unread)
+    // after the tap and the briefing have scrolled past. Recorded
+    // here, where the cycle's seen_state diff has already made each
+    // item new exactly once, so nothing is ever recorded twice.
+    recordNotifications(accountId, [
+      ...gmail.newItems,
+      ...texts.newItems,
+      ...calendar.newItems,
+      ...remindersDue,
+    ]);
     const summary =
       newTotal === 1
         ? gmail.newItems[0]?.summary || texts.newItems[0]?.summary || calendar.newItems[0]?.summary || remindersDue[0]?.summary || "Something needs you."
@@ -855,6 +967,38 @@ export async function handleProactiveApi(req: Request, path: string): Promise<Re
     totalNewFound += result.newTotal;
     lastCheckAt = result.checkedAt;
     return json({ ok: true, ...result });
+  }
+
+  // GET /api/notifications — the stored notifications feed: what the
+  // checks found for this account, newest first, with the unread
+  // count for the bell badge. New replies are not here — they ride
+  // the thread unread list the client already loads, and the
+  // Notifications screen lists the two side by side.
+  if (path === "/api/notifications" && method === "GET") {
+    const accountId = accountIdFrom(req, {});
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    return json({
+      ok: true,
+      notifications: listNotifications(accountId),
+      unread: countUnreadNotifications(accountId),
+    });
+  }
+
+  // POST /api/notifications/read — mark stored notifications read:
+  // one by id, or every one with { all: true }. The answer carries
+  // the unread count that stands afterwards.
+  if (path === "/api/notifications/read" && method === "POST") {
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (body.all === true) {
+      const cleared = markAllNotificationsRead(accountId);
+      return json({ ok: true, cleared, unread: countUnreadNotifications(accountId) });
+    }
+    const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) return bad("id or all required", 400);
+    if (!markNotificationRead(accountId, id)) return bad("notification not found", 404);
+    return json({ ok: true, unread: countUnreadNotifications(accountId) });
   }
 
   // GET /api/reminders — the caller's reminders.
