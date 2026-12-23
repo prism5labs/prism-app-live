@@ -466,7 +466,12 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v125";
+// v126 (Dec 23, 2026, nightly staged): edit your own sent message —
+// an Edit button under the owner's own messages loads its words into
+// the composer, saving changes them in place on the server (own
+// account, own conversation, own message only) and the saved message
+// carries a discreet "edited" marker.
+const CACHE = "prism5-v126";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
