@@ -6086,16 +6086,45 @@ function hideChooser(): void {
 
 // ---------- Boot screen (Dec 22, 2026) ----------
 // The cover in index.html stands over the app from the first paint
-// while boot loads everything behind it. It comes down here, the
-// moment the first render has landed — a 600ms fade, then the node
-// is removed. Two backstops keep it from ever trapping anyone: the
-// 9s timer below (boot stalled somewhere in this bundle) and the
-// independent 12s failsafe inline in index.html (this bundle never
-// ran at all).
+// while boot loads everything behind it. It comes down once the
+// first render has landed AND it has had its couple of seconds
+// (Neil, Dec 22, 2026: "Make both longer even if they don't need
+// to be. Couple seconds. And animate an entrance.") — the prism
+// gets its moment even on a fast, cached boot. As the cover fades
+// (600ms), the app itself settles in behind it: fadeBootScreen
+// adds .boot-entered to the body, and styles.css answers with the
+// boot entrance — header, view and nav fading and rising gently
+// into place, staggered. The class is dropped again once the
+// entrance has played, so nothing of it lingers over the app.
+// The minimum can never become a trap: it is a floor on the fade,
+// not a gate on it. Two backstops keep it from ever trapping
+// anyone: the 9s timer below (boot stalled somewhere in this
+// bundle — by then the minimum is long past, so the fade is
+// immediate) and the independent 12s failsafe inline in
+// index.html (this bundle never ran at all), which knows nothing
+// of the minimum and simply brings the cover down.
+const BOOT_MIN_MS = 2000;
+const bootStartedAt = performance.now();
 let bootScreenGone = false;
+let bootFadeArmed = false;
 function dismissBootScreen(): void {
+  if (bootScreenGone || bootFadeArmed) return;
+  const remaining = BOOT_MIN_MS - (performance.now() - bootStartedAt);
+  if (remaining > 0) {
+    bootFadeArmed = true;
+    window.setTimeout(fadeBootScreen, remaining);
+    return;
+  }
+  fadeBootScreen();
+}
+function fadeBootScreen(): void {
   if (bootScreenGone) return;
   bootScreenGone = true;
+  // The entrance starts as the cover lifts, cover or no cover —
+  // if the inline failsafe already took the node, the app still
+  // settles in.
+  document.body.classList.add("boot-entered");
+  window.setTimeout(() => document.body.classList.remove("boot-entered"), 1200);
   const el = document.getElementById("boot-screen");
   if (!el) return;
   el.classList.add("boot-done");

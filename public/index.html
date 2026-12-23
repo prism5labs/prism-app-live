@@ -23,8 +23,10 @@
   <link rel="preload" href="/fonts/PatuaOne-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/LibreFranklin-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Boot screen (Dec 22, 2026): a cover that stands over the app
-       from the first paint while everything behind it loads, and
-       fades the moment the first render lands. Its styles live here,
+       from the first paint while everything behind it loads. It
+       stands a full couple of seconds, first render or not, then
+       fades as the app settles in behind it (the boot entrance in
+       styles.css). Its styles live here,
        inline, because it must be dressed before styles.css or
        main.js arrive — on a cold cache those are exactly what it is
        covering for. The art is one small inline SVG: a faceted prism
@@ -134,7 +136,8 @@
   <div id="card-modal" class="card-modal" hidden></div>
   <script>
     // Boot screen failsafe (Dec 22, 2026): main.ts brings the cover
-    // down the moment the app is ready, and arms its own 9s backstop.
+    // down once the app is ready and the cover has had its couple
+    // of seconds, and arms its own 9s backstop.
     // This one is independent of main.js entirely — if the bundle
     // never arrives or never runs, the cover still comes down at
     // 12s rather than leaving anyone staring at it.
