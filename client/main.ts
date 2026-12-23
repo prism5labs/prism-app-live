@@ -6,6 +6,7 @@
 
 import { api, getAccountId, setAccountId, clearAccountId } from "./api";
 import { copyMessageText, hasCopyableText } from "./messageCopy";
+import { canEditMessage, isEditedMessage, normalizeEditedText } from "./messageEdit";
 import { portraitHtml } from "./ui";
 import { soundsEnabled, setSoundsEnabled, playClick, playToggle, playSwoosh } from "./sounds";
 import { SUPERNOVA, SATELLITE, UPKEEP, NOVA, PERSONAL_UPKEEP, PRODUCTS, CATEGORIES } from "../src/shared/catalog";
@@ -326,6 +327,12 @@ async function loadThreadTags(name: string): Promise<void> {
 // Starred messages: the ids starred in the open thread, so each
 // message can show its Star/Unstar control, and every starred
 // message across Faces for the Chat front's Starred view.
+// Edit your own sent message: the id of the owner's message whose
+// words are loaded in the composer for fixing, or null when the
+// composer is composing. Set by the Edit button under one of the
+// owner's messages, cleared on send, on cancel, and on leaving the
+// thread — an edit never leaks into another conversation.
+let editingMessageId: number | null = null;
 let threadStarredIds: number[] = [];
 let starredMessagesList: { photon: string; message_id: number; role: string; content: string; created_at: string; starred_at: string }[] = [];
 
@@ -1892,11 +1899,23 @@ function renderChatThread(): string {
     hasCopyableText(m)
       ? `<button type="button" class="msg-copy${m.role === "user" ? " copy-user" : ""}" data-action="copy-message" data-message-index="${index}" aria-label="Copy this message">Copy</button>`
       : "";
+  // Edit your own sent message (Dec 23, 2026 nightly): one quiet
+  // Edit button under each of the owner's own saved messages, beside
+  // Copy and in the same style — never under a Face's message, and
+  // never under an optimistic bubble that is not saved yet. A saved
+  // message the owner changed carries a discreet "edited" marker
+  // under its words, on the owner's side like the buttons.
+  const editBtn = (m: any, index: number) =>
+    canEditMessage(m)
+      ? `<button type="button" class="msg-edit" data-action="edit-message" data-message-index="${index}" aria-label="Edit this message">Edit</button>`
+      : "";
+  const editedMark = (m: any) =>
+    isEditedMessage(m) ? `<span class="msg-edited">edited</span>` : "";
   const msgs = threadMessages.length
     ? threadMessages
         .map((m: any, index: number) =>
           m.role === "user"
-            ? `<div class="msg-row message-actionable"${msgAttrs(m)}><div class="msg user"><p>${esc(m.content)}</p></div>${copyBtn(m, index)}</div>`
+            ? `<div class="msg-row message-actionable"${msgAttrs(m)}><div class="msg user"><p>${esc(m.content)}</p></div>${editedMark(m)}<span class="msg-actions">${editBtn(m, index)}${copyBtn(m, index)}</span></div>`
             : `<div class="msg-row message-actionable"${msgAttrs(m)}>${botMsg(m.content, !!m.streaming)}${copyBtn(m, index)}</div>`,
         )
         .join("")
@@ -1957,9 +1976,10 @@ function renderChatThread(): string {
     <div class="messages" id="messages">${msgs}</div>
     <div class="composer-dock">
       <div id="chat-error" class="chat-error" hidden></div>
+      ${editingMessageId !== null ? `<div class="edit-bar"><span>Editing your message</span><button type="button" class="edit-cancel" data-action="cancel-edit-message">Cancel</button></div>` : ""}
       <form id="chat-form" class="composer">
-        <input id="chat-input" type="text" placeholder="Ask ${esc(face)} anything…" autocomplete="off" aria-label="Message">
-        <button class="send" type="submit" aria-label="Send message">${SEND_SVG}</button>
+        <input id="chat-input" type="text" placeholder="${editingMessageId !== null ? "Fix your message…" : `Ask ${esc(face)} anything…`}" autocomplete="off" aria-label="Message">
+        <button class="send" type="submit" aria-label="${editingMessageId !== null ? "Save edited message" : "Send message"}">${SEND_SVG}</button>
       </form>
       ${researchOpen ? `<form id="research-form" class="research-row">
         <input id="research-input" type="text" placeholder="Look something up live…" autocomplete="off" aria-label="Look something up live">
@@ -2126,6 +2146,7 @@ async function openThread(name: string) {
   activePhoton = name;
   customizePhoton = null;
   researchOpen = false;
+  editingMessageId = null;
   threadMessages = [];
   threadNote = "";
   threadTitle = "";
@@ -4425,6 +4446,47 @@ function legacyCopyFallback(text: string): boolean {
     area.remove();
   }
 }
+// Edit your own sent message: the Edit button loads the message's
+// words into the composer and remembers which message they belong
+// to; the composer's submit then saves the fix instead of sending
+// a new message (see the chat-form handler). Cancelling puts the
+// composer back to composing, words and all untouched on the server.
+function startEditThreadMessage(index: number) {
+  const m = threadMessages[index];
+  if (!m || !canEditMessage(m)) return;
+  editingMessageId = m.id;
+  render();
+  const input = document.getElementById("chat-input") as HTMLInputElement | null;
+  if (input) {
+    input.value = String(m.content || "");
+    input.focus();
+  }
+}
+function cancelEditThreadMessage() {
+  editingMessageId = null;
+  render();
+  document.getElementById("chat-input")?.focus();
+}
+async function saveEditedThreadMessage(text: string): Promise<void> {
+  const name = activePhoton || "";
+  const messageId = editingMessageId;
+  const words = normalizeEditedText(text);
+  if (!name || messageId === null) return;
+  if (!words) {
+    toast("Write something first — an edit can't empty a message.", "err");
+    return;
+  }
+  const r = await api.editMessage(name, messageId, words);
+  if (r && r.ok && r.message) {
+    const at = threadMessages.findIndex((m: any) => m.id === messageId);
+    if (at >= 0) threadMessages[at] = r.message;
+    editingMessageId = null;
+    toast("Message edited.");
+  } else {
+    toast(r?.message || "That edit didn't save. Try again.", "err");
+  }
+  render();
+}
 async function copyThreadMessage(index: number) {
   const m = threadMessages[index];
   if (!m || !hasCopyableText(m)) return;
@@ -4447,6 +4509,7 @@ function clearMessagePress() {
 }
 document.addEventListener("pointerdown", (e) => {
   if ((e.target as HTMLElement).closest?.(".msg-copy")) return;
+  if ((e.target as HTMLElement).closest?.(".msg-edit, .edit-cancel")) return;
   const el = (e.target as HTMLElement).closest(".message-actionable[data-message-id]") as HTMLElement | null;
   if (!el || e.button > 0) return;
   clearMessagePress(); messagePressStart = { x: e.clientX, y: e.clientY };
@@ -4458,6 +4521,7 @@ document.addEventListener("pointermove", (e) => {
 for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, clearMessagePress);
 document.addEventListener("contextmenu", (e) => {
   if ((e.target as HTMLElement).closest?.(".msg-copy")) return;
+  if ((e.target as HTMLElement).closest?.(".msg-edit, .edit-cancel")) return;
   const el = (e.target as HTMLElement).closest(".message-actionable[data-message-id]") as HTMLElement | null;
   if (!el) return;
   e.preventDefault();
@@ -4466,6 +4530,7 @@ document.addEventListener("contextmenu", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).closest?.(".msg-copy")) return;
+  if ((e.target as HTMLElement).closest?.(".msg-edit, .edit-cancel")) return;
   const el = (e.target as HTMLElement).closest?.(".message-actionable[data-message-id]") as HTMLElement | null;
   if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); void toggleMessageStar(el); }
 });
@@ -5059,6 +5124,12 @@ document.addEventListener("click", async (e) => {
     const rawIndex = t.dataset.messageIndex;
     const index = rawIndex === undefined || rawIndex === "" ? -1 : Number(rawIndex);
     if (Number.isInteger(index) && index >= 0) await copyThreadMessage(index);
+  } else if (action === "edit-message") {
+    const rawIndex = t.dataset.messageIndex;
+    const index = rawIndex === undefined || rawIndex === "" ? -1 : Number(rawIndex);
+    if (Number.isInteger(index) && index >= 0) startEditThreadMessage(index);
+  } else if (action === "cancel-edit-message") {
+    cancelEditThreadMessage();
   } else if (action === "star-message" || action === "unstar-message") {
     const name = t.dataset.photon || "";
     const messageId = Number(t.dataset.messageId || "");
@@ -5512,7 +5583,16 @@ document.addEventListener("submit", async (e) => {
     e.preventDefault();
     const input = document.getElementById("chat-input") as HTMLInputElement;
     const text = input.value.trim();
-    if (text) sendChat(text);
+    if (!text) return;
+    // While an edit stands, the composer saves the fix to the
+    // message it came from — it does not send a new message, and
+    // no reply is asked for.
+    if (editingMessageId !== null) {
+      input.value = "";
+      await saveEditedThreadMessage(text);
+    } else {
+      sendChat(text);
+    }
   } else if (form.id === "redeem-form") {
     e.preventDefault();
     const input = document.getElementById("redeem-input") as HTMLInputElement;

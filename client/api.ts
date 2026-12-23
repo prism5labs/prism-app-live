@@ -163,6 +163,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId(), messageId }),
     }),
+  // Edit your own sent message: change the words of one message this
+  // account itself sent in this conversation. The server refuses a
+  // Face's message, another account's, or another conversation's.
+  editMessage: (photon: string, messageId: number, content: string) =>
+    req(`/api/threads/${encodeURIComponent(photon)}/edit-message`, {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), messageId, content }),
+    }),
   // Private note on a conversation: one short note per Face, for
   // this account only. An empty note clears it.
   threadNote: (photon: string) =>

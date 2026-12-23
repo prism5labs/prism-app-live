@@ -50,6 +50,7 @@ import {
   listThreadTitles,
   starMessage,
   unstarMessage,
+  editOwnMessage,
   isMessageStarred,
   listStarredMessageIds,
   listStarredMessages,
@@ -1537,6 +1538,34 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       starred: isMessageStarred(accountId, photon, messageId),
       starredIds: listStarredMessageIds(accountId, photon),
     });
+  }
+
+  // POST /api/threads/:name/edit-message — change the words of one
+  // message the signed-in account itself sent in this conversation.
+  // The body carries the message id and the new content. The store
+  // refuses anything that is not this account's own ("user") message
+  // in this conversation — a Face's message, another account's, or
+  // another conversation's all answer 404, the same as a message
+  // that is not there. Empty replacement words answer 400 (an edit
+  // may not blank a message out) and words over the chat cap answer
+  // 400 as too long. The answer carries the saved message whole, with
+  // its edited_at stamp. Marking-read behaviour is untouched.
+  const threadEditMessageMatch = path.match(/^\/api\/threads\/([A-Za-z]+)\/edit-message$/);
+  if (threadEditMessageMatch && method === "POST") {
+    const photon = threadEditMessageMatch[1];
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    const messageId = Number((body as any).messageId ?? (body as any).message_id);
+    if (!Number.isInteger(messageId) || messageId <= 0) return bad("messageId required", 400);
+    const edited = editOwnMessage(accountId, photon, messageId, (body as any).content);
+    if (!edited.ok) {
+      if (edited.reason === "empty") return bad("content required", 400);
+      if (edited.reason === "too-long") return bad("content too long", 400);
+      return bad("message not found", 404);
+    }
+    return json({ ok: true, photon, message: edited.message });
   }
 
   // GET /api/threads/:name/note — this account's private note on a

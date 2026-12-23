@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS messages (
   photon TEXT NOT NULL,
   role TEXT NOT NULL,
   content TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  edited_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages (account_id, photon, id);
 CREATE TABLE IF NOT EXISTS gmail_accounts (
@@ -380,6 +381,20 @@ try {
   if (!_pnames.has("side")) db.exec(`ALTER TABLE profile ADD COLUMN side TEXT`);
 } catch (err) {
   console.error("profile migration failed:", err);
+}
+
+// --- Message edited_at column added Dec 23, 2026 (edit your own message) ---
+// Older databases have messages without edited_at. Add it the same
+// way as the profile columns above: idempotent, and any failure must
+// never stop the server starting, so it is caught and logged.
+// Existing rows keep working with the field null, which is the
+// default: a message that was never edited.
+try {
+  const _ecols = db.query(`PRAGMA table_info(messages)`).all() as { name: string }[];
+  const _enames = new Set(_ecols.map((c) => c.name));
+  if (!_enames.has("edited_at")) db.exec(`ALTER TABLE messages ADD COLUMN edited_at TEXT`);
+} catch (err) {
+  console.error("messages edited_at migration failed:", err);
 }
 
 // --- Atom renames, Nov 22, 2026 (June -> Jude, Cleo -> Clive, Pearl -> Pierce) ---
@@ -869,15 +884,83 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  edited_at: string | null;
 };
 
 export function getThread(accountId: string, photon: string): ChatMessage[] {
   const rows = db
     .query(
-      `SELECT id, role, content, created_at FROM messages WHERE account_id = ? AND photon = ? ORDER BY id ASC`,
+      `SELECT id, role, content, created_at, edited_at FROM messages WHERE account_id = ? AND photon = ? ORDER BY id ASC`,
     )
     .all(accountId, photon) as any[];
-  return rows.map((r) => ({ id: r.id, role: r.role, content: r.content, created_at: r.created_at }));
+  return rows.map((r) => ({
+    id: r.id,
+    role: r.role,
+    content: r.content,
+    created_at: r.created_at,
+    edited_at: typeof r.edited_at === "string" && r.edited_at ? r.edited_at : null,
+  }));
+}
+
+// --- Edit your own sent message (Dec 23, 2026 nightly) ---
+// The owner may change the words of a message they themselves sent,
+// in place: the row keeps its id, its place in the thread, and its
+// original created_at, and gains an edited_at stamp the thread read
+// carries back so the message can show a discreet "edited" marker.
+// Only a message this account holds, in this conversation, with
+// role "user" can be edited — a Face's message, another account's
+// message, and a message in another conversation all refuse, and
+// the edit route reports them the same way: not found. Nothing here
+// touches the thread's read marker: editing is not reading, and
+// marking-read behaviour is unchanged.
+export const EDITED_MESSAGE_MAX = 4000;
+
+// Tidy replacement words the way a new message is tidied on send:
+// a string only, trimmed at both ends. Empty when there is nothing
+// to save — an edit may not blank a message out. The client keeps
+// the same rule and cap (client/messageEdit.ts).
+export function normalizeEditedMessageText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.trim();
+}
+
+export type EditOwnMessageResult =
+  | { ok: true; message: ChatMessage }
+  | { ok: false; reason: "not-found" | "empty" | "too-long" };
+
+export function editOwnMessage(
+  accountId: string,
+  photon: string,
+  messageId: number,
+  value: unknown,
+  now: Date = new Date(),
+): EditOwnMessageResult {
+  const text = normalizeEditedMessageText(value);
+  if (!text) return { ok: false, reason: "empty" };
+  if (text.length > EDITED_MESSAGE_MAX) return { ok: false, reason: "too-long" };
+  const editedAt = now.toISOString();
+  const changed = db
+    .query(
+      `UPDATE messages SET content = ?, edited_at = ?
+       WHERE account_id = ? AND photon = ? AND id = ? AND role = 'user'`,
+    )
+    .run(text, editedAt, accountId, photon, messageId);
+  if (!changed.changes) return { ok: false, reason: "not-found" };
+  const row = db
+    .query(
+      `SELECT id, role, content, created_at, edited_at FROM messages WHERE account_id = ? AND photon = ? AND id = ?`,
+    )
+    .get(accountId, photon, messageId) as any;
+  return {
+    ok: true,
+    message: {
+      id: row.id,
+      role: row.role,
+      content: row.content,
+      created_at: row.created_at,
+      edited_at: typeof row.edited_at === "string" && row.edited_at ? row.edited_at : null,
+    },
+  };
 }
 
 export type MessageSearchResult = {
@@ -994,7 +1077,7 @@ export const DELETED_THREAD_HOLD_DAYS = 30;
 type DeletedThreadPayload = {
   version: 1;
   thread: { created_at: string; updated_at: string } | null;
-  messages: { id: number; role: string; content: string; created_at: string }[];
+  messages: { id: number; role: string; content: string; created_at: string; edited_at?: string | null }[];
   pinned: { created_at: string } | null;
   note: { note: string; updated_at: string } | null;
   title: { title: string; updated_at: string } | null;
@@ -1032,7 +1115,7 @@ export function deleteThread(
       thread: one(`SELECT created_at, updated_at FROM threads WHERE account_id = ? AND photon = ?`),
       messages: db
         .query(
-          `SELECT id, role, content, created_at FROM messages
+          `SELECT id, role, content, created_at, edited_at FROM messages
            WHERE account_id = ? AND photon = ? ORDER BY id ASC`,
         )
         .all(accountId, photon) as DeletedThreadPayload["messages"],
@@ -1128,7 +1211,15 @@ function parseDeletedThreadPayload(raw: string): DeletedThreadPayload | null {
       return null;
     }
     previousId = m.id;
-    messages.push({ id: m.id, role: m.role, content: m.content, created_at: m.created_at });
+    // edited_at is optional so snapshots held from before message
+    // editing still parse; when present it must be a sound stamp,
+    // or null for a message that was never edited.
+    let editedAt: string | null = null;
+    if (m.edited_at !== undefined && m.edited_at !== null) {
+      if (!stamp(m.edited_at)) return null;
+      editedAt = m.edited_at;
+    }
+    messages.push({ id: m.id, role: m.role, content: m.content, created_at: m.created_at, edited_at: editedAt });
   }
   const tags: DeletedThreadPayload["tags"] = [];
   for (const entry of root.tags) {
@@ -1267,8 +1358,8 @@ export function restoreDeletedThread(
     const newIdByOld = new Map<number, number>();
     for (const m of payload.messages) {
       const inserted = db
-        .query(`INSERT INTO messages (account_id, photon, role, content, created_at) VALUES (?, ?, ?, ?, ?)`)
-        .run(accountId, name, m.role, m.content, m.created_at);
+        .query(`INSERT INTO messages (account_id, photon, role, content, created_at, edited_at) VALUES (?, ?, ?, ?, ?, ?)`)
+        .run(accountId, name, m.role, m.content, m.created_at, m.edited_at ?? null);
       newIdByOld.set(m.id, Number(inserted.lastInsertRowid));
     }
     const thread =
