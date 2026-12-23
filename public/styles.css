@@ -1514,6 +1514,27 @@ html.read-contrast .btn.store-outline:hover { background: #FADFDF; }
   .nav-btn { transition: none; }
 }
 
+/* ---------- Boot entrance (Dec 22, 2026) ----------
+   The boot cover stands a full couple of seconds, ready or not
+   (see dismissBootScreen in client/main.ts), and as it lifts the
+   app itself settles in: header, view and nav fade and rise
+   gently into place, staggered, over the view timing. This is
+   the boot moment only, at Neil's word — view changes still swap
+   instantly under the motion charter above. main.ts puts
+   .boot-entered on the body as the cover fades and takes it off
+   again once the entrance has played. Off under
+   prefers-reduced-motion: the app is simply there. */
+body.boot-entered .app-top { animation: boot-enter var(--t-view) var(--ease) both; }
+body.boot-entered .view { animation: boot-enter var(--t-view) var(--ease) 80ms both; }
+body.boot-entered .nav { animation: boot-enter var(--t-view) var(--ease) 160ms both; }
+@keyframes boot-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.boot-entered .app-top, body.boot-entered .view, body.boot-entered .nav { animation: none; }
+}
+
 /* ---------- Email summary cards ----------
    The inbox is a tidy summary, not a dump: an unread count, then the
    needs-attention list (unread first, then newest, capped at ten),

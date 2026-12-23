@@ -1,4 +1,12 @@
 // Prism 5 service worker.
+// CACHE v125: bumped Dec 22, 2026 for the boot screen refinements
+// at Neil's word — the cover now stands a full couple of seconds
+// even when the app is ready sooner (dismissal waits for both the
+// first render and the minimum; the 9s and 12s failsafes are
+// untouched, so the minimum can never trap anyone), and as the
+// cover lifts the app itself animates in — header, view and nav
+// fading and rising gently into place, off under
+// prefers-reduced-motion.
 // CACHE v124: bumped Dec 22, 2026 for the boot loading screen — a
 // faceted-prism cover in index.html (a beam in, three spectrum rays
 // out) that stands over the app while it loads and fades the moment
@@ -458,7 +466,7 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
-const CACHE = "prism5-v124";
+const CACHE = "prism5-v125";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

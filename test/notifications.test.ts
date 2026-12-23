@@ -191,6 +191,6 @@ describe("notifications: source wiring", () => {
     expect(mainSrc).toContain("function phoneTapsCapable()");
     expect(mainSrc).toContain("Open this app in Chrome, or install it from Chrome");
     expect(mainSrc).not.toContain("This phone can't do phone taps.");
-    expect(swSrc).toContain('const CACHE = "prism5-v124"');
+    expect(swSrc).toContain('const CACHE = "prism5-v125"');
   });
 });
