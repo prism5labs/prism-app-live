@@ -466,12 +466,20 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
+// v127 (Dec 23, 2026): Prism's portrait remade at Neil's word — the
+// 1950s superhero picture gives way to a luminous painted portrait in
+// the manner of the other desks' portraits: Prism herself (long black
+// hair with teal and gold streaks, faceted teal suit, glowing gold
+// triangle) in three-quarter view against a deep blue starfield. Only
+// public/supernovas/Prism.webp and its thumbnail changed; the cache
+// bump makes existing installs fetch the new portrait instead of
+// serving the cached one.
 // v126 (Dec 23, 2026, nightly staged): edit your own sent message —
 // an Edit button under the owner's own messages loads its words into
 // the composer, saving changes them in place on the server (own
 // account, own conversation, own message only) and the saved message
 // carries a discreet "edited" marker.
-const CACHE = "prism5-v126";
+const CACHE = "prism5-v127";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
