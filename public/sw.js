@@ -476,6 +476,22 @@
 // arm carried behind her hair. Only public/supernovas/Prism.webp
 // and its thumbnail changed, and the portrait query advances to
 // ?v=130 with the shell version, per the v128 rule below.
+// v131 (Dec 23, 2026): Prism fills her arch, at Neil's word — the
+// doorway showed her portrait standing in the arch's lower reach
+// with the plate's decorated crown empty above her head: the stage
+// figure box is 58% of the doorway, lifted clear of the label, and
+// her image filled only 80% of that box, bottom-anchored. The
+// portrait is regenerated at 1:2, her figure running the frame's
+// full height — crown near the top, hands ending at mid-thigh at
+// the bottom — and with a stronger, more muscular, athletic build;
+// same face, same woman, anatomy checked in crops before shipping.
+// In the CSS her stage figure now rises from the figure box's floor
+// to 116% of its height at 96% of its width, so her head stands
+// high in the arch, and in the Faces arch her figure takes the
+// whole arch (100% x 100%) instead of 88% x 94%. Only
+// public/supernovas/Prism.webp and its thumbnail changed on the
+// asset side, and the portrait query advances to ?v=131 with the
+// shell version, per the v128 rule below.
 // v129 (Dec 23, 2026): Prism's portrait lengthened at Neil's word —
 // the square painted portrait is extended downward into a 2:3
 // portrait, so more of her stands in frame (the red belt at her
@@ -511,7 +527,7 @@
 // the composer, saving changes them in place on the server (own
 // account, own conversation, own message only) and the saved message
 // carries a discreet "edited" marker.
-const CACHE = "prism5-v130";
+const CACHE = "prism5-v131";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

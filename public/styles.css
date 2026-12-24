@@ -3082,8 +3082,9 @@ body.is-stage .view { padding: 0 0 calc(88px + env(safe-area-inset-bottom)); max
   transform-origin: 50% 100%; pointer-events: none;
 }
 .stage-figure-img.is-prism {
-  width: 86%; height: 80%; margin: auto auto 0; display: block; object-fit: cover; object-position: 50% 18%;
+  position: absolute; left: 50%; bottom: 0; width: 96%; height: 116%; display: block; object-fit: cover; object-position: 50% 18%;
   border-radius: 999px 999px 12px 12px;
+  transform: translate3d(calc(-50% + var(--fx, 0px)), var(--fy, 0px), 0) scale(var(--fs, 1));
 }
 .stage-top {
   position: absolute; z-index: 5; top: 0; left: 0; right: 0;
@@ -3224,7 +3225,7 @@ input, textarea, select { background: var(--v9-paper); background-image: none; b
   transform: translateX(calc(-50% + var(--fx, 0px) * .55)) translateY(calc(var(--fy, 0px) * .55)) scale(var(--fs, 1));
   transform-origin: 50% 100%;
 }
-.arch-figure.is-prism { width: 88%; height: 94%; object-fit: cover; object-position: 50% 18%; border-radius: 999px 999px 10px 10px; }
+.arch-figure.is-prism { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; border-radius: 999px 999px 10px 10px; }
 .face-tile-name { font-size: 19px; margin: 12px 0 3px; color: var(--v9-ink); }
 .face-tile-line { font-size: 13px; color: var(--v9-mut); margin: 0; -webkit-line-clamp: 3; }
 .face-tile-pin { top: 12px; right: 12px; background: var(--v9-paper); color: var(--v9-teal); }
