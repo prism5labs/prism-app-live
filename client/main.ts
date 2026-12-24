@@ -1420,14 +1420,14 @@ function figureNameOf(name: string, isAtom: boolean): string {
 function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): string {
   const fig = figureNameOf(name, isAtom);
   const d = FACE_DIRECTION[fig] || { x: 0, y: 0, s: 1 };
-  // Prism's portrait URL carries the shell version (?v=128): images
+  // Prism's portrait URL carries the shell version (?v=129): images
   // are served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept serving
   // from cache after v127 replaced the file (the icon lesson of v79,
   // applied to a portrait). Bump the query with the shell version
   // whenever her portrait changes again.
-  const src = fig === "Prism" ? "/supernovas/Prism.webp?v=128" : `/heroes/${encodeURIComponent(fig)}.webp`;
+  const src = fig === "Prism" ? "/supernovas/Prism.webp?v=129" : `/heroes/${encodeURIComponent(fig)}.webp`;
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : ""}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false" style="--fx:${d.x}px;--fy:${d.y}px;--fs:${d.s}">`;
 }
 // The Store / All Faces arch: the Face's own piece in the doorway,
