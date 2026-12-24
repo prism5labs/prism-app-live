@@ -45,11 +45,11 @@ export function portraitHtml(name: string, size: number): string {
   // Inline version for template strings; the img falls back via the
   // global handler below (window.__photonImgErr).
   const enc = encodeURIComponent(name);
-  // Prism's portrait URLs carry the shell version (?v=129), matching
+  // Prism's portrait URLs carry the shell version (?v=130), matching
   // figureHtml in main.ts: the month-long image HTTP cache and the
   // service worker's surviving asset cache otherwise keep serving the
   // previous portrait after a swap. Bump with the shell version.
-  const v = name === "Prism" ? "?v=129" : "";
+  const v = name === "Prism" ? "?v=130" : "";
   return `<span class="portrait" style="width:${size}px;height:${size}px"><img src="/supernovas/thumbs/${enc}.webp${v}" data-full="/supernovas/${enc}.webp${v}" alt="${name} portrait" width="${size}" height="${size}" loading="lazy" decoding="async" onerror="window.__photonImgErr(this,'${name}')"></span>`;
 }
 
