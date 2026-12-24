@@ -167,6 +167,6 @@ describe("edit your own message: source wiring", () => {
     expect(mainSrc).toContain("isEditedMessage(m)");
     expect(mainSrc).toContain("api.editMessage(name, messageId, words)");
     expect(mainSrc).toContain('<span class="msg-edited">edited</span>');
-    expect(swSrc).toContain('const CACHE = "prism5-v127"');
+    expect(swSrc).toContain('const CACHE = "prism5-v128"');
   });
 });

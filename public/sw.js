@@ -466,6 +466,18 @@
 // their own 400ms fade-and-settle; nothing else changed.
 // The cache bump makes existing installs fetch the new bundle
 // instead of serving the cached one.
+// v128 (Dec 23, 2026): the v127 portrait swap never reached Neil's
+// phone — not on a close/reopen, not on a delete-and-reinstall. The
+// file on the server was new, but portraits travel under a month-long
+// HTTP cache (max-age=2592000, no validators) and this worker's asset
+// cache survives shell bumps by design, so installed phones kept
+// serving the retired pulp portrait from cache; a reinstall does not
+// bust an HTTP cache (the same trap the icons hit before v79).
+// Prism's portrait URLs now carry the shell version —
+// /supernovas/Prism.webp?v=128 in the figure, the portrait tiles, and
+// the push image — a URL no cache has seen, so the new portrait is
+// fetched fresh. Bump the query with the shell version whenever her
+// portrait changes again.
 // v127 (Dec 23, 2026): Prism's portrait remade at Neil's word — the
 // 1950s superhero picture gives way to a luminous painted portrait in
 // the manner of the other desks' portraits: Prism herself (long black
@@ -479,7 +491,7 @@
 // the composer, saving changes them in place on the server (own
 // account, own conversation, own message only) and the saved message
 // carries a discreet "edited" marker.
-const CACHE = "prism5-v127";
+const CACHE = "prism5-v128";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
