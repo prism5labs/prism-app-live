@@ -1,8 +1,9 @@
 // Logo and portrait helpers. The logo is the Triangle/Pyramid mark
 // (confirmed Nov 13, with the extra line that makes it read as a pyramid).
-// Supernova portraits live at public/supernovas/<Name>.webp (the twelve 1950s
-// superhero portraits; Prism is the 1950s superhero picture from the Labs
-// website, swapped in Nov 15, 2026, replacing the teal crystalline figure).
+// Supernova portraits live at public/supernovas/<Name>.webp (painterly
+// portraits since v133, Dec 27, 2026; Prism is the 1950s superhero picture
+// from the Labs website, swapped in Nov 15, 2026, replacing the teal
+// crystalline figure).
 // The tile below is only a fallback for a Supernova with no portrait file yet.
 
 export const TRIANGLE_SVG = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 12 L92 88 L8 88 Z" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="M28 62 L72 62" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><circle cx="50" cy="78" r="5" fill="currentColor"/></svg>`;
@@ -40,25 +41,30 @@ function tileSvg(name: string): string {
 // The full portraits themselves were 1600px PNGs of ~3.5 MB each until
 // the lightweight pass (Nov 23, 2026) replaced them with 800px WebPs
 // (~120 KB): still far beyond any display size, at a thirtieth of the
-// bytes. The original PNGs live in the Labs' art archive, not the app.
+// bytes. Since v133 (Dec 27, 2026) the full portraits are the 1024x2048
+// painterly paintings, Prism's own scale and finish; the thumbnails
+// keep the 480px width, at the paintings' own 1:2 shape.
 export function portraitHtml(name: string, size: number): string {
   // Inline version for template strings; the img falls back via the
   // global handler below (window.__photonImgErr).
   const enc = encodeURIComponent(name);
-  // Prism's portrait URLs carry the shell version (?v=132), matching
+  // Every portrait URL carries the shell version (?v=133), matching
   // figureHtml in main.ts: the month-long image HTTP cache and the
   // service worker's surviving asset cache otherwise keep serving the
   // previous portrait after a swap. Bump with the shell version.
-  const v = name === "Prism" ? "?v=132" : "";
+  const v = "?v=133";
   return `<span class="portrait" style="width:${size}px;height:${size}px"><img src="/supernovas/thumbs/${enc}.webp${v}" data-full="/supernovas/${enc}.webp${v}" alt="${name} portrait" width="${size}" height="${size}" loading="lazy" decoding="async" onerror="window.__photonImgErr(this,'${name}')"></span>`;
 }
 
-// Novas live at public/novas/<Name>.webp (the twelve 1950s pulp-poster
-// portraits, Nov 19, 2026), with thumbnails alongside like the Supernovas.
-// Same fallback chain as the Supernovas.
+// Novas live at public/novas/<Name>.webp (painterly portraits since
+// v133, Dec 27, 2026 — the 1950s pulp-poster portraits of Nov 19, 2026
+// retired), with thumbnails alongside like the Supernovas. Same
+// fallback chain as the Supernovas, and the same ?v= shell-version
+// query on every URL, for the cache reason given above.
 export function atomPortraitHtml(name: string, size: number): string {
   const enc = encodeURIComponent(name);
-  return `<span class="portrait" style="width:${size}px;height:${size}px"><img src="/novas/thumbs/${enc}.webp" data-full="/novas/${enc}.webp" alt="${name} portrait" width="${size}" height="${size}" loading="lazy" decoding="async" onerror="window.__photonImgErr(this,'${name}')"></span>`;
+  const v = "?v=133";
+  return `<span class="portrait" style="width:${size}px;height:${size}px"><img src="/novas/thumbs/${enc}.webp${v}" data-full="/novas/${enc}.webp${v}" alt="${name} portrait" width="${size}" height="${size}" loading="lazy" decoding="async" onerror="window.__photonImgErr(this,'${name}')"></span>`;
 }
 
 declare global {

@@ -534,7 +534,17 @@
 // control (and its arm/confirm step) is otherwise unchanged, and
 // the portrait query advances to ?v=132 with the shell version,
 // per the v128 rule below.
-const CACHE = "prism5-v132";
+// v133 (Dec 27, 2026): every Face stands in the doorway as a full
+// painterly portrait, at Neil's word — the 1024x2048 paintings he
+// approved replace both the flat pulp portraits and the alpha-keyed
+// hero cutouts (whose keying had eaten Ruby's dark hair, leaving it
+// translucent over the atom plate). The stage, the Faces wall arch,
+// the Store cards and the thread header now present each Face's
+// portrait itself, cover-filled like Prism's; the square portrait
+// slots carry the new art through regenerated thumbnails and the
+// full paintings behind them. Every portrait URL advances to
+// ?v=133 with the shell version, per the v128 rule below.
+const CACHE = "prism5-v133";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

@@ -1420,15 +1420,24 @@ function figureNameOf(name: string, isAtom: boolean): string {
 function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): string {
   const fig = figureNameOf(name, isAtom);
   const d = FACE_DIRECTION[fig] || { x: 0, y: 0, s: 1 };
-  // Prism's portrait URL carries the shell version (?v=132): images
-  // are served with a month-long HTTP cache and the service worker's
-  // asset cache survives shell bumps, so an unversioned swap never
-  // reached installed phones — the retired pulp portrait kept serving
-  // from cache after v127 replaced the file (the icon lesson of v79,
+  // Every Face now stands in the doorway as a full painterly portrait
+  // (v133, Dec 27, 2026, at Neil's word): the 1024x2048 paintings that
+  // replaced both the flat pulp portraits and the alpha-keyed hero
+  // cutouts — Ruby's cutout had lost her dark hair to the keying, so
+  // the atom plate showed through it. The figures are the portraits
+  // themselves, served from the Face's own folder and presented with
+  // the same cover treatment Prism's portrait has always had (the
+  // is-portrait rules stand beside is-prism in the stylesheet). The
+  // portrait URLs carry the shell version (?v=133): images are served
+  // with a month-long HTTP cache and the service worker's asset cache
+  // survives shell bumps, so an unversioned swap never reached
+  // installed phones — the retired pulp portrait kept serving from
+  // cache after v127 replaced the file (the icon lesson of v79,
   // applied to a portrait). Bump the query with the shell version
-  // whenever her portrait changes again.
-  const src = fig === "Prism" ? "/supernovas/Prism.webp?v=132" : `/heroes/${encodeURIComponent(fig)}.webp`;
-  return `<img class="${cls}${fig === "Prism" ? " is-prism" : ""}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false" style="--fx:${d.x}px;--fy:${d.y}px;--fs:${d.s}">`;
+  // whenever the portraits change again.
+  const kind = ATOMS.some((x) => x.name === fig) ? "novas" : "supernovas";
+  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=133`;
+  return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false" style="--fx:${d.x}px;--fy:${d.y}px;--fs:${d.s}">`;
 }
 // The Store / All Faces arch: the Face's own piece in the doorway,
 // the figure directed the same way, the name on ivory below — no
