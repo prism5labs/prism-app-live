@@ -527,7 +527,14 @@
 // the composer, saving changes them in place on the server (own
 // account, own conversation, own message only) and the saved message
 // carries a discreet "edited" marker.
-const CACHE = "prism5-v131";
+// v132 (Dec 27, 2026): the Notifications screen's "Mark all read"
+// control moves to the top of the screen, at Neil's word — it stood
+// at the foot of the findings, below everything it clears, so
+// clearing a long list meant scrolling past all of it first. The
+// control (and its arm/confirm step) is otherwise unchanged, and
+// the portrait query advances to ?v=132 with the shell version,
+// per the v128 rule below.
+const CACHE = "prism5-v132";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
