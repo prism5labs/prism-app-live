@@ -5,7 +5,7 @@
 // No provider or model names appear anywhere in the visible copy.
 
 import { api, getAccountId, setAccountId, clearAccountId } from "./api";
-import { copyMessageText, hasCopyableText } from "./messageCopy";
+import { copyMessageText, hasCopyableText, writeTextToClipboard } from "./messageCopy";
 import { canEditMessage, isEditedMessage, normalizeEditedText } from "./messageEdit";
 import { portraitHtml } from "./ui";
 import { soundsEnabled, setSoundsEnabled, playClick, playToggle, playSwoosh } from "./sounds";
@@ -1413,7 +1413,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=135): images are
+  // The portrait URLs carry the shell version (?v=137): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1421,7 +1421,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // lesson of v79, applied to a portrait). Bump the query with the
   // shell version whenever the portraits change again.
   const kind = ATOMS.some((x) => x.name === fig) ? "novas" : "supernovas";
-  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=135`;
+  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=137`;
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
 }
 // The Store / All Faces arch: the Face's portrait IS the arch
@@ -3895,6 +3895,20 @@ function accountCard(): string {
   </div>` : ""}`;
 }
 
+// The account's own id, shown plainly (Dec 27, 2026): the Wrist
+// Prism watch app asks for this id in its settings, and until now it
+// was visible nowhere in the app. This is the exact value the client
+// already sends with every request (getAccountId in client/api.ts)
+// — the same identifier the wrist surface's read gate checks.
+function accountIdCard(): string {
+  return `<div class="card">
+    <h2>Prism account ID</h2>
+    <p class="fine">This account's ID. The Wrist Prism watch app asks for it in its settings — copy it from here.</p>
+    <p><code>${esc(getAccountId())}</code></p>
+    <div class="row"><button class="btn" data-action="copy-account-id">Copy</button></div>
+  </div>`;
+}
+
 function readabilityCard(): string {
   const sizeBtn = (s: ReadSize, label: string) =>
     `<button class="btn${readSize === s ? " primary" : ""}" data-action="read-size" data-size="${s}" aria-pressed="${readSize === s}">${label}</button>`;
@@ -4081,7 +4095,7 @@ function renderAboutApp(): string {
 
 function renderYou(): string {
   if (youView === "connections") return renderConnected();
-  if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
+  if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${accountIdCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
   if (youView === "own") return smallScreen("What you own", "you-back", `${renderPurchases()}${redeemCard()}`);
   if (youView === "memory") return smallScreen("Memory", "you-back", `${renderProfile()}${renderMemoryImport()}${renderFacts()}`);
   if (youView === "notifications") return smallScreen("Notifications", "you-back", renderNotifications());
@@ -4797,6 +4811,12 @@ document.addEventListener("click", async (e) => {
     await refreshState();
     render();
     if (!state) toast("Still can't reach Prism. Check your connection and try again.", "err");
+  } else if (action === "copy-account-id") {
+    // The Account screen's Copy button: the account id goes to the
+    // clipboard only — nothing is stored and nothing is sent.
+    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
+    const ok = await writeTextToClipboard(getAccountId(), clipboard, legacyCopyFallback);
+    toast(ok ? "Copied." : "That didn't copy. Try again.", ok ? "ok" : "err");
   } else if (action === "call-mic") {
     toggleCallMic();
   } else if (action === "check-now") {
