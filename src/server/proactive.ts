@@ -289,6 +289,22 @@ export function markAllNotificationsRead(accountId: string): number {
   return res.changes;
 }
 
+// Mark specific stored notifications unread again — the undo behind
+// the Notifications screen's single-tap mark-all-read (v140). The
+// client names exactly the rows that were unread before its clear,
+// so only those badges come back. Account-scoped like every other
+// write here. Returns how many rows were restored.
+export function markNotificationsUnread(accountId: string, ids: number[]): number {
+  if (!ids.length) return 0;
+  const placeholders = ids.map(() => "?").join(",");
+  const res = db
+    .query(
+      `UPDATE notifications SET read_at = NULL WHERE account_id = ? AND id IN (${placeholders})`,
+    )
+    .run(accountId, ...ids);
+  return res.changes;
+}
+
 // --- Push subscriptions ---
 export type PushSubscription = {
   endpoint: string;
@@ -994,6 +1010,15 @@ export async function handleProactiveApi(req: Request, path: string): Promise<Re
     if (body.all === true) {
       const cleared = markAllNotificationsRead(accountId);
       return json({ ok: true, cleared, unread: countUnreadNotifications(accountId) });
+    }
+    // The undo: { unread: true, ids: [...] } puts the named rows'
+    // badges back (see markNotificationsUnread).
+    if (body.unread === true && Array.isArray(body.ids)) {
+      const ids = body.ids
+        .map((x: unknown) => Number(x))
+        .filter((n: number) => Number.isInteger(n) && n > 0);
+      const restored = markNotificationsUnread(accountId, ids);
+      return json({ ok: true, restored, unread: countUnreadNotifications(accountId) });
     }
     const id = Number(body.id);
     if (!Number.isInteger(id) || id <= 0) return bad("id or all required", 400);

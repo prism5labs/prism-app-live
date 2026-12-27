@@ -181,6 +181,11 @@ let threadUnreadList: { name: string; count: number }[] = [];
 let unreadConversations: { name: string; count: number; snippet: string; created_at: string }[] = [];
 let markAllReadArmed = false;
 let facesMoreOpen = false;
+// The Faces overflow disclosure's contents are built only on its
+// first open (v140): until then the collapsed disclosure stands
+// empty in the DOM instead of carrying the unread list, search,
+// notes, starred, tags and recently-deleted around on every render.
+let facesMoreBuilt = false;
 
 function unreadForName(name: string): number {
   return threadUnreadList.find((x) => x.name === name)?.count || 0;
@@ -213,7 +218,21 @@ async function markThreadSeen(name: string): Promise<void> {
 let notificationsList: { id: number; kind: string; channel: string; title: string; body: string; created_at: string; read_at: string | null }[] = [];
 let notificationsUnread = 0;
 let notificationsLoaded = false;
-let notificationsReadAllArmed = false;
+// The mark-all-read Undo (v140): mark-all-read is a single tap now,
+// so the clear keeps what it cleared — the notification ids that
+// were unread and the thread markers as they stood — for a few
+// seconds, and the screen offers the badges back. The timer drops
+// the snapshot; after that the clear simply stands.
+let notificationsUndo: {
+  notificationIds: number[];
+  threadMarkers: { name: string; last_read_message_id: number | null }[];
+} | null = null;
+let notificationsUndoTimer: number | null = null;
+// The stored-findings list renders its first 30 rows until the
+// owner asks for the rest (v140) — a badge change used to rebuild
+// every stored row's DOM on a mid-range phone.
+let notificationsShowAll = false;
+const NOTIFICATIONS_RENDER_CAP = 30;
 
 async function loadNotifications(): Promise<void> {
   const r = await api.notifications();
@@ -221,7 +240,6 @@ async function loadNotifications(): Promise<void> {
     notificationsList = r.notifications;
     notificationsUnread = typeof r.unread === "number" ? r.unread : 0;
     notificationsLoaded = true;
-    if (!notificationsList.some((n) => !n.read_at)) notificationsReadAllArmed = false;
   }
 }
 
@@ -1413,7 +1431,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=139): images are
+  // The portrait URLs carry the shell version (?v=140): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1435,9 +1453,9 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // portrait, not three. The full painting remains the fallback
   // if a derivative is ever missing (data-full + the shared
   // __photonImgErr chain the list portraits use).
-  const full = `/${kind}/${enc}.webp?v=139`;
-  const stageSrc = `/${kind}/stage/${enc}.webp?v=139`;
-  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=139`;
+  const full = `/${kind}/${enc}.webp?v=140`;
+  const stageSrc = `/${kind}/stage/${enc}.webp?v=140`;
+  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=140`;
   const src = cls === "arch-figure" ? thumbSrc : deferStage ? thumbSrc : stageSrc;
   const stageAttr = deferStage && cls !== "arch-figure" ? ` data-stage-src="${stageSrc}"` : "";
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}"${stageAttr} data-full="${full}" onerror="window.__photonImgErr(this,'${fig}')" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
@@ -1536,6 +1554,10 @@ function setupStage(): void {
     if (dir && !reducedMotion()) {
       // The standing figures travel: transform and opacity only,
       // then the new neighbours are built once the spring settles.
+      // will-change rides along only for the travel itself (v140):
+      // the figures no longer hold promoted layers while the stage
+      // simply stands there.
+      stage!.classList.add("travelling");
       figures.querySelectorAll(".stage-figure").forEach((el) => {
         const e = el as HTMLElement;
         e.dataset.p = String(Number(e.dataset.p || 0) - dir);
@@ -1554,7 +1576,10 @@ function setupStage(): void {
       });
       if (rebuildTimer) window.clearTimeout(rebuildTimer);
       const settled = cur;
-      rebuildTimer = window.setTimeout(() => { if (cur === settled && stage!.isConnected) buildFigures(); }, 620);
+      rebuildTimer = window.setTimeout(() => {
+        stage!.classList.remove("travelling");
+        if (cur === settled && stage!.isConnected) buildFigures();
+      }, 620);
     } else {
       buildFigures();
     }
@@ -1781,7 +1806,11 @@ function renderChatFront(): string {
       <p class="fine"><a href="${esc(api.exportAllUrl())}" download>Export all conversations</a> — one Markdown file with your conversations as they stand.</p>
     </div>`;
   const moreOpen = facesMoreOpen || !!conversationSearchQuery;
-  const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${unreadHtml}${searchHtml}${notesHtml}${starredHtml}${tagsHtml}${recentlyDeletedHtml}</div></div></div>`;
+  if (moreOpen) facesMoreBuilt = true;
+  const moreBody = facesMoreBuilt
+    ? `${unreadHtml}${searchHtml}${notesHtml}${starredHtml}${tagsHtml}${recentlyDeletedHtml}`
+    : "";
+  const more = `<div class="faces-more disclosure${moreOpen ? " open" : ""}"><div class="collapse"><div class="collapse-inner faces-more-body">${moreBody}</div></div></div>`;
   // Only owned Faces can stand close at hand: a name no longer
   // owned (or no longer on a roster) simply does not count, and a
   // shortlist of nothing but such names leaves the wall unchanged.
@@ -3639,12 +3668,16 @@ function renderNotifications(): string {
         )
         .join("")}`
     : "";
+  const shownNotifications = notificationsShowAll
+    ? notificationsList
+    : notificationsList.slice(0, NOTIFICATIONS_RENDER_CAP);
+  const hiddenCount = notificationsList.length - shownNotifications.length;
   const activityHtml = notificationsList.length
-    ? `<h3>From your checks</h3>${notificationsList
+    ? `<h3>From your checks</h3>${shownNotifications
         .map(
           (n) => `<button class="inbox-msg" data-action="notification-open" data-id="${n.id}" data-kind="${esc(n.kind)}"><span class="inbox-subject">${esc(n.title)}</span>${n.body ? `<span class="inbox-snippet">${esc(n.body)}</span>` : ""}<span class="inbox-meta">${esc(notificationChannelLabel(n.channel))} · ${esc(fmtWhen(n.created_at))}${n.read_at ? "" : " · Unread"}</span></button>`,
         )
-        .join("")}`
+        .join("")}${hiddenCount > 0 ? `<div class="row"><button class="btn" data-action="notifications-show-more">Show more (${hiddenCount} more)</button></div>` : ""}`
     : "";
   const emptyHtml =
     !unreadConversations.length && !notificationsList.length
@@ -3652,11 +3685,15 @@ function renderNotifications(): string {
       : "";
   const anythingUnread =
     unreadConversations.length > 0 || notificationsList.some((n) => !n.read_at);
+  // Single tap since v140: the action only ever cleared badges
+  // (the findings and conversations stay exactly as they are), so
+  // the arm-then-confirm guard came out, and an Undo line stands
+  // in its place for a few seconds after a clear.
   const readAllHtml = anythingUnread
-    ? notificationsReadAllArmed
-      ? `<p class="fine">Mark everything read? The conversations and findings stay exactly as they are — only the badges clear.</p>
-         <div class="row"><button class="btn primary" data-action="notifications-read-all-confirm">Yes, mark all read</button><button class="btn" data-action="notifications-read-all-cancel">Keep the badges</button></div>`
-      : `<div class="row"><button class="btn" data-action="notifications-read-all-arm">Mark all read</button></div>`
+    ? `<div class="row"><button class="btn" data-action="notifications-read-all">Mark all read</button></div>`
+    : "";
+  const undoHtml = notificationsUndo
+    ? `<p class="fine">All marked read — the findings and conversations themselves are untouched. <button class="btn small" data-action="notifications-read-undo">Undo</button></p>`
     : "";
   let tapsHtml = "";
   if (pushData) {
@@ -3673,6 +3710,7 @@ function renderNotifications(): string {
     }
   }
   return `<div class="card">
+    ${undoHtml}
     ${readAllHtml}
     ${emptyHtml}
     ${repliesHtml}
@@ -4640,10 +4678,21 @@ document.addEventListener("click", async (e) => {
   } else if (action === "faces-more-toggle") {
     const wrap = document.querySelector(".faces-more") as HTMLElement | null;
     if (wrap) {
-      facesMoreOpen = wrap.classList.toggle("open");
-      t.setAttribute("aria-expanded", String(facesMoreOpen));
-      if (facesMoreOpen && document.getElementById("face-stage"))
-        window.setTimeout(() => wrap.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }), 60);
+      if (!facesMoreOpen && !facesMoreBuilt) {
+        // First open ever (v140): the contents were never in the
+        // DOM before this tap — build them now, open.
+        facesMoreBuilt = true;
+        facesMoreOpen = true;
+        render();
+        const fresh = document.querySelector(".faces-more") as HTMLElement | null;
+        if (fresh && document.getElementById("face-stage"))
+          window.setTimeout(() => fresh.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }), 60);
+      } else {
+        facesMoreOpen = wrap.classList.toggle("open");
+        t.setAttribute("aria-expanded", String(facesMoreOpen));
+        if (facesMoreOpen && document.getElementById("face-stage"))
+          window.setTimeout(() => wrap.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }), 60);
+      }
     }
   } else if (action === "thread-menu-toggle") {
     const wrap = t.closest(".thread-menu") as HTMLElement | null;
@@ -5480,22 +5529,51 @@ document.addEventListener("click", async (e) => {
       loadYou().then(render);
     }
     render();
-  } else if (action === "notifications-read-all-arm") {
-    notificationsReadAllArmed = true;
-    render();
-  } else if (action === "notifications-read-all-cancel") {
-    notificationsReadAllArmed = false;
-    render();
-  } else if (action === "notifications-read-all-confirm") {
+  } else if (action === "notifications-read-all") {
+    // One tap (v140): snapshot what is about to clear before it
+    // clears — the unread notification ids from the list in hand,
+    // and the thread markers from the clear's own answer — so the
+    // Undo line can put every badge back exactly.
+    const unreadIds = notificationsList.filter((n) => !n.read_at).map((n) => n.id);
     const [a, b] = await Promise.all([api.notificationsReadAll(), api.markAllThreadsRead()]);
-    notificationsReadAllArmed = false;
     if (a && a.ok && b && b.ok) {
+      notificationsUndo = {
+        notificationIds: unreadIds,
+        threadMarkers: Array.isArray(b.previous) ? b.previous : [],
+      };
+      if (notificationsUndoTimer) window.clearTimeout(notificationsUndoTimer);
+      notificationsUndoTimer = window.setTimeout(() => {
+        notificationsUndo = null;
+        notificationsUndoTimer = null;
+        render();
+      }, 10000);
       await loadNotifications();
       await loadThreadUnread();
       toast("All caught up — every badge is clear.");
     } else {
       toast("That didn't clear. Try again.", "err");
     }
+    render();
+  } else if (action === "notifications-read-undo") {
+    const undo = notificationsUndo;
+    notificationsUndo = null;
+    if (notificationsUndoTimer) {
+      window.clearTimeout(notificationsUndoTimer);
+      notificationsUndoTimer = null;
+    }
+    if (undo) {
+      const [a, b] = await Promise.all([
+        undo.notificationIds.length ? api.notificationsUnread(undo.notificationIds) : Promise.resolve({ ok: true }),
+        undo.threadMarkers.length ? api.threadsReadRestore(undo.threadMarkers) : Promise.resolve({ ok: true }),
+      ]);
+      await loadNotifications();
+      await loadThreadUnread();
+      if (a && a.ok && b && b.ok) toast("Badges restored.");
+      else toast("That didn't restore. Try again.", "err");
+    }
+    render();
+  } else if (action === "notifications-show-more") {
+    notificationsShowAll = true;
     render();
   } else if (action === "mark-all-read-arm") {
     markAllReadArmed = true;

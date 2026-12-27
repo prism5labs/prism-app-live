@@ -1,20 +1,27 @@
 // Prism open-time version check (Neil, Nov 23, 2026).
 //
-// Every launch, before the opening film plays and before the Shelf
-// appears, this gate asks the service worker whether a newer build
-// exists. If one does, it is downloaded and activated behind a brief
-// veil, and the page reloads once into the fresh build — the reader
-// never settles into a stale copy. If there is no new build, the app
-// boots at once with no veil and no delay worth naming. If the check
-// itself fails (offline, worker unsupported), the cached build opens
-// normally and nothing is said.
+// Every launch, this gate asks the service worker whether a newer
+// build exists. If one does, it is downloaded and activated behind
+// a brief veil, and the page reloads once into the fresh build —
+// the reader never settles into a stale copy. If there is no new
+// build, nothing is said. If the check itself fails (offline,
+// worker unsupported), the cached build opens normally and nothing
+// is said.
+//
+// v140 (Dec 27, 2026, smoothness pass): the app now boots IN
+// PARALLEL with the update check instead of behind it. The bundle
+// used to wait for the check to resolve (or for a 1,500 ms grace
+// to expire) before main.js even started loading, so a slow check
+// delayed every cold open; now main.js is injected at once, the
+// check runs alongside, and the one-reload-into-fresh-build path
+// below is unchanged for the case where an update actually lands.
+// The boot cover inside the app (its 2-second minimum) is a
+// separate, deliberate choice and is not touched here.
 //
 // Loop safety: at most one update reload per browser session
 // (sessionStorage), and never a reload for the very first install.
 (function () {
   var RELOADED_KEY = "prism-update-reloaded";
-  var BOOT_GRACE_MS = 1500; // no update found by now -> boot as-is
-  var UPDATE_DEADLINE_MS = 12000; // update found but never lands -> boot as-is
   var AWAY_MS = 5 * 60 * 1000; // foreground return after this long re-checks
 
   var booted = false;
@@ -81,8 +88,11 @@
     if (worker.state === "installed") markUpdatePending(worker);
   }
 
+  // Boot at once, whatever the update check is about to find: the
+  // app must never wait on the service worker's answer to start.
+  boot();
+
   if (!("serviceWorker" in navigator)) {
-    boot();
     return;
   }
 
@@ -112,26 +122,11 @@
       reg.addEventListener("updatefound", function () {
         watchInstalling(reg.installing);
       });
-      // The common case settles here: the check comes back with no
-      // new build, and the app boots at once — no fixed wait.
-      reg
-        .update()
-        .then(function () {
-          if (!hadController || (!updatePending && !reg.installing)) boot();
-        })
-        .catch(function () {});
-
-      // Backstops: boot by the grace mark if nothing is on its way;
-      // if an update is, wait for the reload — but never hold the
-      // reader hostage.
-      setTimeout(function () {
-        if (!updatePending) boot();
-      }, BOOT_GRACE_MS);
-      setTimeout(boot, UPDATE_DEADLINE_MS);
+      // The check itself: fire and forget. Its only visible effect
+      // is the update path above, when there is something to land.
+      reg.update().catch(function () {});
     })
-    .catch(function () {
-      boot();
-    });
+    .catch(function () {});
 
   // Return to the foreground after a spell away: check again. The
   // updatefound/controllerchange path above handles any landing.

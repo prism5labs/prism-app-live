@@ -143,6 +143,46 @@ describe("notifications feed over HTTP", () => {
     expect(feed.body.notifications.every((n: any) => n.read_at !== null)).toBe(true);
   });
 
+  test("the undo restores exactly the named rows' badges, account-scoped", async () => {
+    const created = await call("POST", "/api/reminders", {
+      accountId: ACC,
+      text: "Undo test reminder",
+      remind_at: past,
+    });
+    expect(created.status).toBe(201);
+    await checkNow();
+    let feed = await getFeed();
+    expect(feed.body.unread).toBe(1);
+    const target = feed.body.notifications.find((n: any) => n.read_at === null);
+    expect(target).toBeTruthy();
+
+    const cleared = await call("POST", "/api/notifications/read", { accountId: ACC, all: true });
+    expect(cleared.body).toMatchObject({ ok: true, unread: 0 });
+
+    // Another account naming the row restores nothing.
+    const stolen = await call("POST", "/api/notifications/read", {
+      accountId: OTHER,
+      unread: true,
+      ids: [target.id],
+    });
+    expect(stolen.status).toBe(200);
+    expect(stolen.body).toMatchObject({ ok: true, restored: 0, unread: 0 });
+
+    const restored = await call("POST", "/api/notifications/read", {
+      accountId: ACC,
+      unread: true,
+      ids: [target.id],
+    });
+    expect(restored.status).toBe(200);
+    expect(restored.body).toMatchObject({ ok: true, restored: 1, unread: 1 });
+    feed = await getFeed();
+    expect(feed.body.unread).toBe(1);
+    const row = feed.body.notifications.find((n: any) => n.id === target.id);
+    expect(row.read_at).toBeNull();
+    // Rows that were read before the clear stay read.
+    expect(feed.body.notifications.filter((n: any) => n.read_at === null)).toHaveLength(1);
+  });
+
   test("the feed is account-scoped: another account sees nothing and can mark nothing", async () => {
     const feed = await getFeed(OTHER);
     expect(feed.body).toMatchObject({ ok: true, notifications: [], unread: 0 });
@@ -176,6 +216,12 @@ describe("notifications: source wiring", () => {
     expect(apiSrc).toContain("notifications: ()");
     expect(apiSrc).toContain("notificationRead: (id: number)");
     expect(apiSrc).toContain("notificationsReadAll: ()");
+    // The single-tap mark-all-read and its Undo (v140).
+    expect(proactiveSrc).toContain("export function markNotificationsUnread");
+    expect(apiSrc).toContain("notificationsUnread: (ids: number[])");
+    expect(mainSrc).toContain('data-action="notifications-read-all"');
+    expect(mainSrc).toContain('data-action="notifications-read-undo"');
+    expect(mainSrc).not.toContain("notifications-read-all-arm");
     expect(indexSrc).toContain('id="notifications-bell"');
     expect(indexSrc).toContain('data-action="notifications-open"');
     expect(mainSrc).toContain("function renderNotifications()");
@@ -191,6 +237,6 @@ describe("notifications: source wiring", () => {
     expect(mainSrc).toContain("function phoneTapsCapable()");
     expect(mainSrc).toContain("Open this app in Chrome, or install it from Chrome");
     expect(mainSrc).not.toContain("This phone can't do phone taps.");
-    expect(swSrc).toContain('const CACHE = "prism5-v139"');
+    expect(swSrc).toContain('const CACHE = "prism5-v140"');
   });
 });

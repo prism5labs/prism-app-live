@@ -235,6 +235,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId() }),
     }),
+  // The thread half of the mark-all-read Undo (v140): restore the
+  // read markers the clear reported in its `previous` list.
+  threadsReadRestore: (markers: { name: string; last_read_message_id: number | null }[]) =>
+    req("/api/threads/read-restore", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), markers }),
+    }),
   markThreadRead: (photon: string) =>
     req(`/api/threads/${encodeURIComponent(photon)}/read`, {
       method: "POST",
@@ -435,6 +442,13 @@ export const api = {
     req("/api/notifications/read", {
       method: "POST",
       body: JSON.stringify({ accountId: getAccountId(), all: true }),
+    }),
+  // The Undo behind the single-tap mark-all-read (v140): put the
+  // named notifications' badges back.
+  notificationsUnread: (ids: number[]) =>
+    req("/api/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({ accountId: getAccountId(), ids, unread: true }),
     }),
   pushStatus: () => req(`/api/push/status?accountId=${encodeURIComponent(getAccountId())}`),
   pushSubscribe: (subscription: unknown) =>

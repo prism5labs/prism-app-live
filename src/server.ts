@@ -25,6 +25,7 @@ import {
   markThreadUnread,
   listUnreadConversations,
   markAllThreadsRead,
+  restoreThreadReads,
   listThreadReads,
   pinFace,
   unpinFace,
@@ -1326,6 +1327,34 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       ok: true,
       clearedConversations: cleared.conversations,
       clearedMessages: cleared.messages,
+      // The markers as they stood before the clear, so the client
+      // can offer an exact Undo for a few seconds (v140).
+      previous: cleared.previous,
+      unread: listThreadUnread(accountId).filter((x) => isChatName(x.name)),
+    });
+  }
+
+  // POST /api/threads/read-restore — the Undo behind mark-all-read:
+  // put the caller's read markers back where the clear found them.
+  // Only markers for known Faces are accepted, each either null (no
+  // marker stood — delete the row) or a non-negative message id.
+  if (path === "/api/threads/read-restore" && method === "POST") {
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const markers = (Array.isArray(body.markers) ? body.markers : [])
+      .filter(
+        (m: any) =>
+          m &&
+          typeof m.name === "string" &&
+          isChatName(m.name) &&
+          (m.last_read_message_id === null ||
+            (Number.isInteger(m.last_read_message_id) && m.last_read_message_id >= 0)),
+      )
+      .map((m: any) => ({ name: m.name, last_read_message_id: m.last_read_message_id }));
+    restoreThreadReads(accountId, markers);
+    return json({
+      ok: true,
       unread: listThreadUnread(accountId).filter((x) => isChatName(x.name)),
     });
   }

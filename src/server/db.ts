@@ -1548,11 +1548,18 @@ export function listUnreadConversations(accountId: string): UnreadConversation[]
 // alone), and each marker moves only through the newest message
 // that was unread when the transaction read it — a message landing
 // afterwards counts again from one, never swallowed unseen. A
-// marker never moves backward. Returns what was cleared.
+// marker never moves backward. Returns what was cleared, plus the
+// marker each touched conversation held beforehand (null where no
+// marker row stood) so a mistaken clear can be undone exactly —
+// see restoreThreadReads.
 export function markAllThreadsRead(
   accountId: string,
   isKnownName: (name: string) => boolean,
-): { conversations: number; messages: number } {
+): {
+  conversations: number;
+  messages: number;
+  previous: { name: string; last_read_message_id: number | null }[];
+} {
   const run = db.transaction(() => {
     const rows = db
       .query(
@@ -1566,8 +1573,16 @@ export function markAllThreadsRead(
     const now = new Date().toISOString();
     let conversations = 0;
     let messages = 0;
+    const previous: { name: string; last_read_message_id: number | null }[] = [];
     for (const row of rows) {
       if (!isKnownName(row.name)) continue;
+      const standing = db
+        .query(`SELECT last_read_message_id FROM thread_reads WHERE account_id = ? AND name = ?`)
+        .get(accountId, row.name) as { last_read_message_id: number } | null;
+      previous.push({
+        name: row.name,
+        last_read_message_id: standing ? standing.last_read_message_id : null,
+      });
       db.query(
         `INSERT INTO thread_reads (account_id, name, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(account_id, name) DO UPDATE SET
@@ -1577,9 +1592,38 @@ export function markAllThreadsRead(
       conversations++;
       messages += row.count;
     }
-    return { conversations, messages };
+    return { conversations, messages, previous };
   });
   return run();
+}
+
+// Put read markers back where markAllThreadsRead found them — the
+// undo behind the Notifications screen's single-tap mark-all-read
+// (v140). A null marker deletes the row (none stood before the
+// clear); any other value is set exactly, even where that moves a
+// marker backward: restoring the owner's own badges at their own
+// tap is the point. Messages that landed after the clear sit above
+// the restored markers and still count as unread.
+export function restoreThreadReads(
+  accountId: string,
+  markers: { name: string; last_read_message_id: number | null }[],
+): void {
+  const run = db.transaction(() => {
+    const now = new Date().toISOString();
+    for (const m of markers) {
+      if (m.last_read_message_id === null) {
+        db.query(`DELETE FROM thread_reads WHERE account_id = ? AND name = ?`).run(accountId, m.name);
+      } else {
+        db.query(
+          `INSERT INTO thread_reads (account_id, name, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(account_id, name) DO UPDATE SET
+             last_read_message_id = excluded.last_read_message_id,
+             updated_at = excluded.updated_at`,
+        ).run(accountId, m.name, m.last_read_message_id, now);
+      }
+    }
+  });
+  run();
 }
 
 // Every read marker this account holds, for the account data export.

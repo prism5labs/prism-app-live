@@ -178,6 +178,69 @@ describe("mark as unread over HTTP", () => {
   });
 });
 
+describe("mark-all-read undo over HTTP", () => {
+  const ACC3 = "testacct-unread003";
+  async function postJson(path: string, payload: Record<string, unknown>) {
+    const res = await fetch(base + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const text = await res.text();
+    let body: any = null;
+    try { body = JSON.parse(text); } catch { /* anything else stays text */ }
+    return { status: res.status, body, text };
+  }
+
+  test("read-all reports the previous markers and read-restore puts the badges back exactly", async () => {
+    seedMessage(ACC3, "Prism", "user", "anything for me?");
+    const a1 = seedMessage(ACC3, "Prism", "assistant", "first line for the undo test");
+    seedMessage(ACC3, "Prism", "assistant", "second line for the undo test");
+    expect(markerFor(ACC3, "Prism")).toBeNull();
+
+    // The clear reports that no marker stood before it.
+    const cleared = await postJson("/api/threads/read-all", { accountId: ACC3 });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.clearedMessages).toBe(2);
+    expect(cleared.body.previous).toEqual([{ name: "Prism", last_read_message_id: null }]);
+    expect(cleared.body.unread).toEqual([]);
+
+    // Restoring a null marker deletes the row: both messages badge again.
+    const restored = await postJson("/api/threads/read-restore", {
+      accountId: ACC3,
+      markers: cleared.body.previous,
+    });
+    expect(restored.status).toBe(200);
+    expect(restored.body.unread).toEqual([{ name: "Prism", count: 2 }]);
+    expect(markerFor(ACC3, "Prism")).toBeNull();
+
+    // With a marker standing part-way, the clear reports that exact
+    // marker and the restore returns to exactly one unread.
+    await post("/api/threads/Prism/read", ACC3);
+    seedMessage(ACC3, "Prism", "assistant", "a third line, after the read");
+    const cleared2 = await postJson("/api/threads/read-all", { accountId: ACC3 });
+    expect(cleared2.body.previous).toEqual([{ name: "Prism", last_read_message_id: expect.any(Number) }]);
+    expect(cleared2.body.previous[0].last_read_message_id).toBeGreaterThan(a1);
+    const restored2 = await postJson("/api/threads/read-restore", {
+      accountId: ACC3,
+      markers: cleared2.body.previous,
+    });
+    expect(restored2.body.unread).toEqual([{ name: "Prism", count: 1 }]);
+    expect(markerFor(ACC3, "Prism")).toBe(cleared2.body.previous[0].last_read_message_id);
+
+    // Unknown names and malformed markers are refused entry.
+    const refused = await postJson("/api/threads/read-restore", {
+      accountId: ACC3,
+      markers: [
+        { name: "Nobody", last_read_message_id: null },
+        { name: "Prism", last_read_message_id: -3 },
+      ],
+    });
+    expect(refused.status).toBe(200);
+    expect(markerFor(ACC3, "Prism")).toBe(cleared2.body.previous[0].last_read_message_id);
+  });
+});
+
 describe("mark as unread: source wiring", () => {
   const root = join(import.meta.dir, "..");
   test("server route, db function, api method, menu item and cache bump are present", () => {
@@ -195,6 +258,13 @@ describe("mark as unread: source wiring", () => {
     expect(mainSrc).toContain("Mark as unread");
     expect(mainSrc).toContain('toast("Marked as unread.")');
     expect(mainSrc).toContain("api.markThreadUnread(name)");
-    expect(swSrc).toContain('const CACHE = "prism5-v139"');
+    // The mark-all-read Undo (v140): restore endpoint, db function,
+    // api method and the single-tap actions on the Notifications screen.
+    expect(dbSrc).toContain("export function restoreThreadReads");
+    expect(serverSrc).toContain('"/api/threads/read-restore"');
+    expect(apiSrc).toContain("threadsReadRestore: (markers:");
+    expect(mainSrc).toContain('data-action="notifications-read-all"');
+    expect(mainSrc).toContain('data-action="notifications-read-undo"');
+    expect(swSrc).toContain('const CACHE = "prism5-v140"');
   });
 });

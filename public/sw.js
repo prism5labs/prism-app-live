@@ -605,7 +605,21 @@
 // invalidation, and the old stale-while-revalidate re-downloaded
 // up to ~940 KB behind every portrait view for nothing. Client
 // ?v= advances to 139 with the shell, per the house rule.
-const CACHE = "prism5-v139";
+// v140 (Dec 27, 2026): the smoothness pass, second ship — boot and
+// interaction weight. The update gate now injects main.js
+// immediately, in parallel with its update check, instead of
+// holding the bundle until the check resolves or its grace
+// expires; the app's own 2-second boot cover is Neil's deliberate
+// choice and is NOT touched. Mark-all-read on the Notifications
+// screen is a single tap with an exact Undo (new server support:
+// read-all reports the markers it replaced, /api/threads/
+// read-restore puts them back, notifications restore by id); the
+// stored-findings list renders 30 rows until asked for more; the
+// Faces overflow disclosure's contents are built only on first
+// open; the button press transition no longer animates filter;
+// and the stage figures hold will-change only while dragging or
+// travelling. Client ?v= advances to 140 with the shell.
+const CACHE = "prism5-v140";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
