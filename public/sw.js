@@ -588,7 +588,12 @@
 // Prism watch app asks for that id in its settings, and it was
 // visible nowhere in the app. Client ?v= advances to 137 with the
 // shell, per the house rule.
-const CACHE = "prism5-v137";
+// v138 (Dec 27, 2026): Wrist Prism pairing replaces the settings
+// paste — the watch shows a short code, You → Account gains a "Pair
+// Wrist Prism" card that binds the code to this account, and the
+// watch claims the account id itself (/api/wrist/pair/*). Client
+// ?v= advances to 138 with the shell, per the house rule.
+const CACHE = "prism5-v138";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

@@ -1413,7 +1413,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=137): images are
+  // The portrait URLs carry the shell version (?v=138): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1421,7 +1421,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // lesson of v79, applied to a portrait). Bump the query with the
   // shell version whenever the portraits change again.
   const kind = ATOMS.some((x) => x.name === fig) ? "novas" : "supernovas";
-  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=137`;
+  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=138`;
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
 }
 // The Store / All Faces arch: the Face's portrait IS the arch
@@ -3909,6 +3909,20 @@ function accountIdCard(): string {
   </div>`;
 }
 
+// Pairing a Wrist Prism watch (Dec 27, 2026): the watch's settings
+// page inside Zepp never appears for a preview-installed app, so the
+// account id is never pasted by hand. Instead the watch shows a
+// short pairing code, the owner types it here, and the watch claims
+// this account's id from the server by itself.
+function pairWatchCard(): string {
+  return `<div class="card">
+    <h2>Pair Wrist Prism</h2>
+    <p class="fine">Open Wrist Prism on your watch and tap PAIR — it shows a short code. Type that code here and the watch connects itself.</p>
+    <form id="wrist-pair-form" class="row"><input id="wrist-pair-input" type="text" autocomplete="off" autocapitalize="characters" placeholder="Code from the watch" aria-label="Watch pairing code"><button class="btn primary" type="submit">Pair</button></form>
+    <p id="wrist-pair-msg" class="fine"></p>
+  </div>`;
+}
+
 function readabilityCard(): string {
   const sizeBtn = (s: ReadSize, label: string) =>
     `<button class="btn${readSize === s ? " primary" : ""}" data-action="read-size" data-size="${s}" aria-pressed="${readSize === s}">${label}</button>`;
@@ -4095,7 +4109,7 @@ function renderAboutApp(): string {
 
 function renderYou(): string {
   if (youView === "connections") return renderConnected();
-  if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${accountIdCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
+  if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${accountIdCard()}${pairWatchCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
   if (youView === "own") return smallScreen("What you own", "you-back", `${renderPurchases()}${redeemCard()}`);
   if (youView === "memory") return smallScreen("Memory", "you-back", `${renderProfile()}${renderMemoryImport()}${renderFacts()}`);
   if (youView === "notifications") return smallScreen("Notifications", "you-back", renderNotifications());
@@ -5595,6 +5609,25 @@ document.addEventListener("submit", async (e) => {
     } else {
       if (msg) msg.textContent = r?.message || "That code doesn't match";
       toast(r?.message || "That code doesn't match", "err");
+    }
+  } else if (form.id === "wrist-pair-form") {
+    // Pairing the watch: the code goes to the server bound to this
+    // account, and the watch picks the account id up on its next
+    // claim. Success and failure both say so plainly, here and in a
+    // toast — the watch itself confirms on its own screen.
+    e.preventDefault();
+    const input = document.getElementById("wrist-pair-input") as HTMLInputElement;
+    const msg = document.getElementById("wrist-pair-msg") as HTMLElement | null;
+    const code = input.value.trim();
+    if (!code) return;
+    const r = await api.wristPairBind(code);
+    if (r && r.ok) {
+      if (msg) msg.textContent = r.message || "Paired — your watch is connected.";
+      input.value = "";
+      toast(r.message || "Paired — your watch is connected.");
+    } else {
+      if (msg) msg.textContent = r?.message || "That code didn't pair. Check the watch and try again.";
+      toast(r?.message || "That code didn't pair. Check the watch and try again.", "err");
     }
   } else if (form.id === "text-form") {
     // Draft first: this tap only shows the review panel. Sending takes

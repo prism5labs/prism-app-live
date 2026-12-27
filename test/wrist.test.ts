@@ -25,6 +25,10 @@ const {
   SPANISH_PHRASES,
   parseBearsSchedule,
   trimForSpeech,
+  startWristPairing,
+  bindWristPairing,
+  claimWristPairing,
+  normalizePairCode,
 } = await import("../src/server/wrist");
 
 // Build a Zepp container: per packet, 4-byte big-endian length +
@@ -261,5 +265,113 @@ describe("wrist HTTP: status and gates", () => {
     const body: any = await res.json();
     expect(body.ok).toBe(false);
     expect(body.error).toBe("not_owned");
+  });
+});
+
+describe("wrist unit: pairing lifecycle", () => {
+  const start = startWristPairing;
+  const bind = bindWristPairing;
+  const claim = claimWristPairing;
+  const normalize = normalizePairCode;
+  const OWNER = "testacct-wristowner1";
+
+  test("codes are six characters from the unambiguous alphabet", () => {
+    const { code } = start();
+    expect(code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+    expect(normalize(` ${code.toLowerCase()} `)).toBe(code);
+  });
+
+  test("claim before bind is a plain pending", () => {
+    const { code } = start();
+    expect(claim(code)).toEqual({ status: "pending" });
+  });
+
+  test("bind then claim hands over the account id exactly once", () => {
+    const { code } = start();
+    expect(bind(code, OWNER)).toEqual({ ok: true });
+    expect(claim(code)).toEqual({ status: "paired", accountId: OWNER });
+    expect(claim(code)).toEqual({ status: "unknown" });
+  });
+
+  test("an unknown code binds and claims as unknown", () => {
+    const bound = bind("ZZZZZZ", OWNER);
+    expect(bound.ok).toBe(false);
+    expect(bound.error).toBe("unknown_code");
+    expect(claim("ZZZZZZ")).toEqual({ status: "unknown" });
+  });
+
+  test("a second account cannot steal a bound code", () => {
+    const { code } = start();
+    expect(bind(code, OWNER)).toEqual({ ok: true });
+    const stolen = bind(code, STRANGER);
+    expect(stolen.ok).toBe(false);
+    expect(stolen.error).toBe("already_bound");
+    // The rightful claim still works afterwards.
+    expect(claim(code)).toEqual({ status: "paired", accountId: OWNER });
+  });
+
+  test("an expired code is unknown to bind and claim alike", () => {
+    const t0 = new Date("2026-12-27T12:00:00.000Z");
+    const { code } = start(t0);
+    const later = new Date(t0.getTime() + 11 * 60 * 1000);
+    const bound = bind(code, OWNER, later);
+    expect(bound.ok).toBe(false);
+    expect(bound.error).toBe("unknown_code");
+    expect(claim(code, later)).toEqual({ status: "unknown" });
+  });
+});
+
+describe("wrist HTTP: pairing handshake", () => {
+  const OWNER = "testacct-wristowner1";
+
+  test("ownership is seeded for the owner account", async () => {
+    const { Database } = await import("bun:sqlite");
+    const seed = new Database(join(dataDir, "app.db"));
+    seed
+      .query(`INSERT OR IGNORE INTO owned (account_id, kind, ref, created_at) VALUES (?, 'photon', 'Prism', ?)`)
+      .run(OWNER, new Date().toISOString());
+    seed.close();
+    expect(true).toBe(true);
+  });
+
+  test("start answers a code with no account at all, and claim says pending", async () => {
+    const started = await call("POST", "/api/wrist/pair/start", {});
+    expect(started.status).toBe(200);
+    expect(started.body.ok).toBe(true);
+    expect(started.body.code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+    const claimed = await call("POST", "/api/wrist/pair/claim", { code: started.body.code });
+    expect(claimed.status).toBe(200);
+    expect(claimed.body).toMatchObject({ ok: true, paired: false, pending: true });
+  });
+
+  test("bind refuses a missing account and an account that owns nothing", async () => {
+    const started = await call("POST", "/api/wrist/pair/start", {});
+    const missing = await call("POST", "/api/wrist/pair/bind", { code: started.body.code });
+    expect(missing.status).toBe(400);
+    const stranger = await call("POST", "/api/wrist/pair/bind", { accountId: STRANGER, code: started.body.code });
+    expect(stranger.body.error).toBe("not_owned");
+    // Neither refusal consumed or bound the code.
+    const claimed = await call("POST", "/api/wrist/pair/claim", { code: started.body.code });
+    expect(claimed.body).toMatchObject({ ok: true, paired: false, pending: true });
+  });
+
+  test("the full cycle over HTTP: bind, claim once, claim again is unknown", async () => {
+    const started = await call("POST", "/api/wrist/pair/start", {});
+    const code = started.body.code;
+    const bound = await call("POST", "/api/wrist/pair/bind", { accountId: OWNER, code: code.toLowerCase() });
+    expect(bound.status).toBe(200);
+    expect(bound.body.ok).toBe(true);
+    const claimed = await call("POST", "/api/wrist/pair/claim", { code });
+    expect(claimed.status).toBe(200);
+    expect(claimed.body).toMatchObject({ ok: true, paired: true, accountId: OWNER });
+    const again = await call("POST", "/api/wrist/pair/claim", { code });
+    expect(again.status).toBe(404);
+    expect(again.body.error).toBe("unknown_code");
+  });
+
+  test("claim of a code that never existed is a plain unknown", async () => {
+    const r = await call("POST", "/api/wrist/pair/claim", { code: "ZZZZZZ" });
+    expect(r.status).toBe(404);
+    expect(r.body.error).toBe("unknown_code");
   });
 });

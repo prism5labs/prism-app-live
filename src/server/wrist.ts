@@ -5,7 +5,9 @@
 // watch speaks through its phone-side service, which calls these
 // endpoints with the owner's account id — the same credential every
 // other endpoint in this app takes. Nothing here is open: every route
-// but the config status requires a real account that owns Prism, and
+// but the config status and the pairing handshake (start/claim, which
+// move nothing until a signed-in owner binds the code) requires a
+// real account that owns Prism, and
 // the two routes that spend speech money (ask lives in server.ts,
 // memo and say here) additionally require Upkeep, exactly like
 // /api/voice/say and /api/voice/transcribe.
@@ -45,6 +47,12 @@ CREATE TABLE IF NOT EXISTS wrist_memos (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wrist_memos_account ON wrist_memos (account_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS wrist_pairings (
+  code TEXT PRIMARY KEY,
+  account_id TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
 `);
 
 // --- Small local helpers (mirrors the other modules) -------------------
@@ -697,6 +705,130 @@ export function spanishOfTheDay(dateStr: string): { es: string; en: string; note
   return { ...SPANISH_PHRASES[idx], date };
 }
 
+// --- Wrist pairing -----------------------------------------------------------
+// The account id used to reach the watch by hand: paste it into the
+// app's settings page inside Zepp. For a preview-installed app that
+// settings page never appears in Zepp at all (verified on Neil's Bip
+// Max, Dec 27, 2026 — the app is in no settings list), so the paste
+// route is dead and pairing replaces it:
+//
+//   1. The unpaired watch asks pair/start for a short code and shows
+//      it large. Anyone can start a pairing — a code alone is worth
+//      nothing; it is single-use and lives ten minutes.
+//   2. The owner, signed in on the phone, types the code into You →
+//      Account (pair/bind), which binds the code to his own account.
+//      Bind stands behind the same read gate as every wrist route:
+//      the account must own Prism.
+//   3. The watch polls pair/claim; the first claim after a bind hands
+//      over the account id and consumes the code, so the id moves
+//      exactly once, to the watch that asked.
+
+const PAIR_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L confusables
+const PAIR_CODE_LENGTH = 6;
+const PAIR_TTL_MS = 10 * 60 * 1000;
+const PAIR_START_WINDOW_MS = 10 * 60 * 1000;
+const PAIR_START_MAX_PER_IP = 10;
+const PAIR_MAX_LIVE_CODES = 250;
+
+export function normalizePairCode(code: unknown): string {
+  return String(code ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function prunePairings(nowIso: string): void {
+  db.query(`DELETE FROM wrist_pairings WHERE expires_at <= ?`).run(nowIso);
+}
+
+export function startWristPairing(now = new Date()): { code: string; expiresAt: string } {
+  const nowIso = now.toISOString();
+  prunePairings(nowIso);
+  const expiresAt = new Date(now.getTime() + PAIR_TTL_MS).toISOString();
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const bytes = new Uint8Array(PAIR_CODE_LENGTH);
+    crypto.getRandomValues(bytes);
+    let code = "";
+    for (const b of bytes) code += PAIR_CODE_ALPHABET[b % PAIR_CODE_ALPHABET.length];
+    try {
+      db.query(
+        `INSERT INTO wrist_pairings (code, account_id, created_at, expires_at) VALUES (?, NULL, ?, ?)`,
+      ).run(code, nowIso, expiresAt);
+      return { code, expiresAt };
+    } catch {
+      // Primary-key collision with a live code: draw again.
+    }
+  }
+  throw new Error("could not draw a unique pairing code");
+}
+
+export function livePairingCount(now = new Date()): number {
+  const row = db
+    .query(`SELECT COUNT(*) AS n FROM wrist_pairings WHERE expires_at > ?`)
+    .get(now.toISOString()) as any;
+  return Number(row?.n || 0);
+}
+
+export function bindWristPairing(
+  code: string,
+  accountId: string,
+  now = new Date(),
+): { ok: true } | { ok: false; error: string; message: string; status: number } {
+  const row = db.query(`SELECT code, account_id, expires_at FROM wrist_pairings WHERE code = ?`).get(code) as any;
+  if (!row || row.expires_at <= now.toISOString()) {
+    if (row) db.query(`DELETE FROM wrist_pairings WHERE code = ?`).run(code);
+    return {
+      ok: false,
+      error: "unknown_code",
+      message: "That code doesn't match a waiting watch. Check the code on the watch and try again.",
+      status: 404,
+    };
+  }
+  if (row.account_id && row.account_id !== accountId) {
+    return {
+      ok: false,
+      error: "already_bound",
+      message: "That code was already paired to another account. Ask the watch for a fresh code.",
+      status: 409,
+    };
+  }
+  if (!row.account_id) {
+    db.query(`UPDATE wrist_pairings SET account_id = ? WHERE code = ?`).run(accountId, code);
+  }
+  return { ok: true };
+}
+
+export function claimWristPairing(
+  code: string,
+  now = new Date(),
+): { status: "paired"; accountId: string } | { status: "pending" } | { status: "unknown" } {
+  const row = db.query(`SELECT code, account_id, expires_at FROM wrist_pairings WHERE code = ?`).get(code) as any;
+  if (!row || row.expires_at <= now.toISOString()) {
+    if (row) db.query(`DELETE FROM wrist_pairings WHERE code = ?`).run(code);
+    return { status: "unknown" };
+  }
+  if (!row.account_id) return { status: "pending" };
+  // Single-use: the id is handed over once, then the code is gone.
+  db.query(`DELETE FROM wrist_pairings WHERE code = ?`).run(code);
+  return { status: "paired", accountId: String(row.account_id) };
+}
+
+// pair/start is the one unauthenticated wrist route that creates
+// state, so it carries its own small rate limit: a per-IP window plus
+// a global cap on live codes. In-memory is fine — a restart only
+// resets the window, never a pairing.
+const pairStartHits = new Map<string, number[]>();
+
+function pairStartRateLimited(ip: string, nowMs: number): boolean {
+  const hits = (pairStartHits.get(ip) || []).filter((t) => nowMs - t < PAIR_START_WINDOW_MS);
+  if (hits.length >= PAIR_START_MAX_PER_IP) {
+    pairStartHits.set(ip, hits);
+    return true;
+  }
+  hits.push(nowMs);
+  pairStartHits.set(ip, hits);
+  return false;
+}
+
 // --- Routes ------------------------------------------------------------------
 // Mounted from server.ts like handleProactiveApi / handleDayApi:
 // returns null for paths it does not own. POST /api/wrist/ask is NOT
@@ -721,6 +853,57 @@ export async function handleWristApi(req: Request, path: string): Promise<Respon
       stt: providers.elevenlabs ? "elevenlabs" : providers.gemini ? "gemini" : null,
       tts: providers.elevenlabs ? "elevenlabs" : providers.gemini ? "gemini" : null,
     });
+  }
+
+  // POST /api/wrist/pair/start — the unpaired watch asks for a
+  // pairing code. Unauthenticated by design (see the pairing note
+  // above): the code is worthless until the owner binds it from his
+  // signed-in phone, and it dies in ten minutes either way.
+  if (path === "/api/wrist/pair/start" && method === "POST") {
+    const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "local";
+    if (pairStartRateLimited(ip, Date.now()) || livePairingCount() >= PAIR_MAX_LIVE_CODES) {
+      return json(
+        { ok: false, error: "rate_limited", message: "Too many pairing codes just now — wait a few minutes and try again." },
+        429,
+      );
+    }
+    const pairing = startWristPairing();
+    return json({ ok: true, code: pairing.code, expiresAt: pairing.expiresAt });
+  }
+
+  // POST /api/wrist/pair/bind — the signed-in phone binds a code the
+  // watch is showing to the caller's own account. Same auth as every
+  // phone API call (the account id the client sends), and the same
+  // read gate as the rest of the wrist surface: the account must own
+  // Prism, or the watch would pair to an id the wrist line refuses.
+  if (path === "/api/wrist/pair/bind" && method === "POST") {
+    const body = await readBody(req);
+    const gate = readGate(req, body);
+    if (gate.error) return gate.error;
+    const code = normalizePairCode(body.code);
+    if (!code) return bad("code required", 400);
+    const bound = bindWristPairing(code, gate.accountId);
+    if (!bound.ok) return json({ ok: false, error: bound.error, message: bound.message }, bound.status);
+    return json({ ok: true, message: "Paired — your watch is connected. Look at it now." });
+  }
+
+  // POST /api/wrist/pair/claim — the watch polls with its code. A
+  // bound code answers the account id exactly once and is consumed;
+  // an unbound code answers a plain pending; anything else is
+  // unknown (never existed, expired, or already claimed).
+  if (path === "/api/wrist/pair/claim" && method === "POST") {
+    const body = await readBody(req);
+    const code = normalizePairCode(body.code);
+    if (!code) return bad("code required", 400);
+    const claim = claimWristPairing(code);
+    if (claim.status === "unknown") {
+      return json(
+        { ok: false, error: "unknown_code", message: "That pairing code has expired or was already used. Ask the watch for a new one." },
+        404,
+      );
+    }
+    if (claim.status === "pending") return json({ ok: true, paired: false, pending: true });
+    return json({ ok: true, paired: true, accountId: claim.accountId });
   }
 
   // GET /api/wrist/briefing?timeMin&timeMax&date — today's items, the
