@@ -1353,9 +1353,11 @@ function renderDayBriefing(): string {
 // diner, rocket, launchpad, starburst, car, moonbase, saucer,
 // spacestation, robot, raygun. Helmets and pilot stay held out:
 // their large extra faces sit directly behind the Face and read as
-// a second person in the doorway. Plates are separate cached files
-// fetched lazily; only the next piece is decoded ahead. Faces,
-// hair and costumes are the house heroes, untouched.
+// a second person in the doorway. Plates are separate cached files;
+// since v135 the stage shows one still plate at a time — the
+// standing Face's own piece, set once per Face — and the rotation,
+// cross-fade and decode-ahead that once cycled them are gone.
+// Faces, hair and costumes are the house heroes, untouched.
 const ROOM_ART = ["diner", "rocket", "launchpad", "starburst", "car", "moonbase", "saucer", "spacestation", "robot", "raygun"];
 // Each Face opens on her own piece (Juniper the diner, Barnstormer
 // the rocket, Blueprint the launchpad and Ruby the starburst, as
@@ -1411,7 +1413,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=134): images are
+  // The portrait URLs carry the shell version (?v=135): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1419,7 +1421,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // lesson of v79, applied to a portrait). Bump the query with the
   // shell version whenever the portraits change again.
   const kind = ATOMS.some((x) => x.name === fig) ? "novas" : "supernovas";
-  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=134`;
+  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=135`;
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
 }
 // The Store / All Faces arch: the Face's portrait IS the arch
@@ -1465,22 +1467,24 @@ function setupStage(): void {
   let suppressClick = false;
   const figures = stage.querySelector(".stage-figures") as HTMLElement;
   const labelText = stage.querySelector(".stage-label-text") as HTMLElement;
+  const plate = stage.querySelector(".stage-plate") as HTMLImageElement | null;
 
-  // The doorway no longer cross-fades room plates behind the
-  // standing Face (v134, Dec 27, 2026, at Neil's word): since v133
-  // the figure is a full portrait painting, and the two stacked
-  // plates went on being fetched, decoded, cross-faded on a 24s
-  // idle cycle and parallax-shifted on every drag behind a
-  // painting that covered the doorway — work Neil could see
-  // changing around the portrait's edges ("just in front of the
-  // changing background... slows it way down"). The plates are
-  // gone from the stage markup entirely, and with them the cycle:
-  // no plate loads, no 1.8s opacity cross-fades, no decode-ahead,
-  // no idle timer, no --px parallax. All that remains to record
-  // is which piece the conversation should keep above the paper:
-  // the current Face's own room, as before.
+  // The doorway's changing background stays stopped (v134, Dec 27,
+  // 2026, at Neil's word): no cross-fades, no 24s idle rotation, no
+  // decode-ahead, no --px parallax — that machinery is deleted, not
+  // paused. But a stage with nothing behind the standing Face read
+  // as blank on his phone ("Now there's nothing in the background
+  // on the app. It's just blank."), so v135 restores ONE still
+  // plate: the current Face's own room, set once when the Face
+  // changes, fetched once and painted once, with no transition on
+  // it and nothing that ever moves it. noteDoorway also records
+  // which piece the conversation keeps above the paper, as before.
   function noteDoorway(): void {
     doorwayArt = { name: stageFaces[cur].name, index: artIndexForFace(stageFaces[cur].name) };
+    if (plate) {
+      const src = roomUrl(ROOM_ART[doorwayArt.index]);
+      if (plate.getAttribute("src") !== src) plate.src = src;
+    }
   }
 
   function figureButton(i: number, pos: number): string {
@@ -1781,6 +1785,7 @@ function renderChatFront(): string {
   return `<section class="front faces-front faces-stage-front">
     <div class="face-stage" id="face-stage">
       <div class="stage-room" aria-hidden="false">
+        <img class="stage-plate" alt="" decoding="async" draggable="false">
         <div class="stage-figures"></div>
       </div>
       <header class="stage-top">

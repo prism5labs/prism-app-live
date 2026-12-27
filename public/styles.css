@@ -3050,9 +3050,20 @@ body.is-stage .view { padding: 0 0 calc(88px + env(safe-area-inset-bottom)); max
   --drag: 0px; touch-action: pan-y;
 }
 .stage-room { position: absolute; inset: 0; overflow: hidden; }
-/* v134: the stage's room plates and the cutout's contact shadow are
-   gone — the standing Face is a full portrait painting now, and the
-   plates only cross-faded and parallaxed behind it at full cost. */
+/* v135: ONE still plate stands behind the standing Face again —
+   the current Face's own room, at the plate geometry the doorway
+   was designed with (116% at -8%/-17%, cover). v134 removed the
+   plates outright and the stage read as blank; what stays removed
+   is the machinery that moved them: this rule carries no
+   transition, no will-change and no parallax transform, the markup
+   holds a single plate (never two stacked for a cross-fade), and
+   nothing cycles, preloads or decodes another piece ahead. The
+   cutout's contact shadow stays gone — a painting has its own
+   floor and shadow. */
+.stage-plate {
+  position: absolute; width: 116%; height: 116%; left: -8%; top: -17%;
+  object-fit: cover; pointer-events: none;
+}
 .stage-figure {
   position: absolute; z-index: 3; left: 50%; width: 78%; height: 58%;
   bottom: calc(64px + env(safe-area-inset-bottom) + 114px);
@@ -3082,6 +3093,15 @@ body.is-stage .view { padding: 0 0 calc(88px + env(safe-area-inset-bottom)); max
      shift or scale to float it off the arch. */
   transform: translate3d(-50%, 0, 0);
 }
+/* v135: a Face's painting is top-aligned in the arch frame. The
+   paintings' own arches were painted to fit an arch — the gold
+   band spans the painting's full width and its apex sits at the
+   painting's top edge — so with cover width-matched (these frames
+   are never narrower than the paintings' 1:2) and the top edges
+   together, the painted arch coincides with the frame's arch
+   instead of floating below it at the 18% crop. Prism's portrait
+   carries no painted arch and keeps her 18% presentation. */
+.stage-figure-img.is-portrait { object-position: 50% 0%; }
 .stage-top {
   position: absolute; z-index: 5; top: 0; left: 0; right: 0;
   padding: calc(12px + env(safe-area-inset-top)) 24px 0;
@@ -3223,6 +3243,12 @@ input, textarea, select { background: var(--v9-paper); background-image: none; b
   transform-origin: 50% 100%;
 }
 .arch-figure.is-prism, .arch-figure.is-portrait { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; border-radius: 999px 999px 10px 10px; transform: translateX(-50%); }
+/* v135: top-aligned, as on the stage (see .stage-figure-img) — the
+   painted arch meets the tile's arch, apex to apex. No room plate
+   returns behind the tile figure: the painting fills the tile
+   outright, so a plate there would be fetched and painted only to
+   be covered whole. */
+.arch-figure.is-portrait { object-position: 50% 0%; }
 .face-tile-name { font-size: 19px; margin: 12px 0 3px; color: var(--v9-ink); }
 .face-tile-line { font-size: 13px; color: var(--v9-mut); margin: 0; -webkit-line-clamp: 3; }
 .face-tile-pin { top: 12px; right: 12px; background: var(--v9-paper); color: var(--v9-teal); }

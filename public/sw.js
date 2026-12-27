@@ -544,6 +544,22 @@
 // slots carry the new art through regenerated thumbnails and the
 // full paintings behind them. Every portrait URL advances to
 // ?v=133 with the shell version, per the v128 rule below.
+// v135 (Dec 27, 2026): the stage gets its backdrop back — one
+// still room plate, the standing Face's own piece, set once per
+// Face — and the portraits' painted arches are fitted to the
+// app's arches. v134 took the plates out with their cycle and
+// the stage read as blank on Neil's phone ("Now there's nothing
+// in the background on the app. It's just blank."); the cycle
+// itself stays deleted — no cross-fade, no idle rotation, no
+// decode-ahead, no parallax, one plate fetched and painted once.
+// And the paintings are top-aligned in their arch frames (stage
+// and Faces wall alike): their own arches were painted to fit an
+// arch, apex at the painting's top edge and band across its full
+// width, so at the old 18% crop the painted arch floated inside
+// the frame's arch; at 0% the two coincide. Prism's portrait has
+// no painted arch and keeps her presentation. Every portrait
+// URL advances to ?v=135 with the shell version, per the v128
+// rule below.
 // v134 (Dec 27, 2026): the portraits stand as the arch's content,
 // aligned exactly as Prism's, and the changing background behind
 // them stops — at Neil's word from his phone ("They are not
@@ -562,7 +578,7 @@
 // plate behind a portrait that covers it whole. Every portrait
 // URL advances to ?v=134 with the shell version, per the v128
 // rule below.
-const CACHE = "prism5-v134";
+const CACHE = "prism5-v135";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
