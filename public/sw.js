@@ -578,7 +578,12 @@
 // plate behind a portrait that covers it whole. Every portrait
 // URL advances to ?v=134 with the shell version, per the v128
 // rule below.
-const CACHE = "prism5-v135";
+// v136 (Dec 27, 2026): server-only change — the Wrist Prism surface
+// (/api/wrist/*) for the Amazfit watch app: voice ask, briefing,
+// memos, Bears glance, Spanish of the day, quick taps. No client
+// change; the bump is the house rule for every build, and portrait
+// URLs keep ?v=135 because the portraits did not change.
+const CACHE = "prism5-v136";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

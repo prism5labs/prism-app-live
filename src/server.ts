@@ -178,6 +178,13 @@ import {
   readDriveFile,
 } from "./server/google";
 import { voiceStatus, voiceSay, voiceTranscribe } from "./server/voice";
+import {
+  handleWristApi,
+  wristTranscribe,
+  wristSpeak,
+  wristVoiceGate,
+  speechConfigured,
+} from "./server/wrist";
 import { handleMessenger } from "./server/messenger";
 import {
   getTextsStatus,
@@ -1863,6 +1870,92 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     return await voiceTranscribe(req);
   }
 
+  // POST /api/wrist/ask — the wrist voice line (Wrist Prism).
+  // Multipart recording in (audio in the "file" field, accountId and
+  // photon as form fields); the transcript goes through the very same
+  // chat pipeline as /api/chat — prepareChat, the brain, the saved
+  // thread, the meter — and the reply comes back as text plus MP3
+  // audio for the watch's speaker. The rest of the wrist surface
+  // (briefing, memos, Bears, Spanish, quick taps) lives in
+  // server/wrist.ts and is mounted with the other module APIs below.
+  if (path === "/api/wrist/ask" && method === "POST") {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      return bad("multipart audio required", 400);
+    }
+    const accountId = String(form.get("accountId") || "").trim();
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const photon = String(form.get("photon") || "Prism");
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    const gate = wristVoiceGate(accountId, photon);
+    if (gate.error) return gate.error;
+    const file = form.get("file") ?? form.get("audio");
+    if (!file || typeof file === "string") return bad("audio file required (field \"file\")", 400);
+    if (file.size === 0) return bad("audio file is empty", 400);
+    if (file.size > 10 * 1024 * 1024) return bad("audio too large", 400);
+    if (!speechConfigured()) {
+      return json({
+        ok: false,
+        error: "voice_not_connected",
+        message: "Live voice isn't available yet — that's on us, not your watch.",
+      });
+    }
+    const raw = new Uint8Array(await file.arrayBuffer());
+    const t = await wristTranscribe(raw);
+    if (!t.ok) {
+      return json({ ok: false, error: t.error, message: t.message }, t.status === 200 ? 200 : t.status);
+    }
+    if (!t.text) {
+      return json({
+        ok: false,
+        error: "empty_transcript",
+        message: "I couldn't make out any words in that one. Try again a little closer to the watch.",
+      });
+    }
+    const prep = await prepareChat(req, { accountId, photon, message: t.text });
+    if (prep.error) return prep.error;
+    const toolSetup = chatToolSetup(prep.accountId, prep.system);
+    const result =
+      brainProvider() === "anthropic"
+        ? await chatWithTools(
+            toolSetup.system,
+            prep.history,
+            prep.message,
+            toolSetup.definitions,
+            toolSetup.execute,
+          )
+        : await geminiChat(prep.system, prep.history, prep.message);
+    if (!result.ok) {
+      return json({ ok: false, error: result.error, message: brainErrorMessage(result.error) });
+    }
+    addMessage(prep.accountId, photon, "user", prep.message);
+    addMessage(prep.accountId, photon, "assistant", result.reply);
+    incrementMeter(prep.accountId);
+    const after = getOrCreateAccount(prep.accountId);
+    // A speech failure never eats the reply: the text still goes back
+    // to the wrist, with the audio marked absent.
+    const s = await wristSpeak(prep.accountId, photon, result.reply);
+    return json({
+      ok: true,
+      transcript: t.text,
+      sttProvider: t.provider,
+      reply: result.reply,
+      photon,
+      meter: meterState(after),
+      ...(s.ok
+        ? {
+            format: "mp3",
+            ttsProvider: s.provider,
+            voice: s.voiceName,
+            spokenText: s.spokenText,
+            reply_audio_base64: Buffer.from(s.mp3).toString("base64"),
+          }
+        : { reply_audio_base64: null, speech_error: s.error }),
+    });
+  }
+
   // GET /api/inboxes — every Gmail account actually connected, as many
   // as there are, each with its messages. There are no fixed slots any
   // more: accounts are added through the generic connect button, and a
@@ -3093,6 +3186,14 @@ async function handleApi(req: Request, path: string): Promise<Response> {
   {
     const day = await handleDayApi(req, path);
     if (day) return day;
+  }
+
+  // Wrist Prism — the watch surface (briefing, memos, Bears, Spanish,
+  // quick taps, status). The module returns null for paths it does
+  // not own; /api/wrist/ask is mounted with the chat routes above.
+  {
+    const wrist = await handleWristApi(req, path);
+    if (wrist) return wrist;
   }
 
   return bad("not found", 404);
