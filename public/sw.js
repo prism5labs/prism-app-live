@@ -544,7 +544,25 @@
 // slots carry the new art through regenerated thumbnails and the
 // full paintings behind them. Every portrait URL advances to
 // ?v=133 with the shell version, per the v128 rule below.
-const CACHE = "prism5-v133";
+// v134 (Dec 27, 2026): the portraits stand as the arch's content,
+// aligned exactly as Prism's, and the changing background behind
+// them stops — at Neil's word from his phone ("They are not
+// aligned. They're just in front of the changing background. Which
+// I'll bet slows it way the fuck down."). The cutout-era per-face
+// direction table is retired: applied to a full painting its
+// shifts and scales floated the panel off the arch (Ruby 16px
+// left at 0.96, Barnstormer raised 16px at 0.94), where Prism's
+// identity direction never moved hers. Every is-portrait rule now
+// states the identity transform outright, in the stage, the Faces
+// wall, the Store cards and the thread header. And the stage's
+// room plates are gone from the markup entirely, with their whole
+// cycle: no plate fetches or decodes, no 1.8s cross-fades on
+// will-change layers, no 24s idle rotation, no decode-ahead, no
+// drag parallax; the arch tiles likewise no longer paint a room
+// plate behind a portrait that covers it whole. Every portrait
+// URL advances to ?v=134 with the shell version, per the v128
+// rule below.
+const CACHE = "prism5-v134";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

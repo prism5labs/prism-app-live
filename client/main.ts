@@ -1377,32 +1377,6 @@ const FACE_ROOM: Record<string, string> = {
 // conversation crop and the Store arch. Prism has no full-figure
 // cutout (she is the light the others split from), so she stands
 // in the doorway as her own arched portrait, body centred.
-const FACE_DIRECTION: Record<string, { x: number; y: number; s: number }> = {
-  Prism: { x: 0, y: 0, s: 1 },
-  Juniper: { x: -18, y: 0, s: 0.98 },
-  Encore: { x: -26, y: 0, s: 0.94 },
-  Zero: { x: 14, y: -10, s: 0.92 },
-  Proof: { x: -14, y: 0, s: 0.96 },
-  Barnstormer: { x: -10, y: -16, s: 0.94 },
-  Blueprint: { x: -12, y: 0, s: 0.96 },
-  Calendra: { x: -14, y: -6, s: 0.92 },
-  Shopbell: { x: 2, y: 0, s: 0.95 },
-  Keystone: { x: 0, y: 0, s: 0.95 },
-  Vesper: { x: 12, y: 0, s: 0.94 },
-  Goldstar: { x: 8, y: 0, s: 0.95 },
-  Mabel: { x: 0, y: 0, s: 0.95 },
-  Hazel: { x: -2, y: -4, s: 0.94 },
-  Willa: { x: -14, y: 0, s: 0.94 },
-  Ruby: { x: -16, y: 0, s: 0.96 },
-  Vera: { x: -8, y: -6, s: 0.97 },
-  Sadie: { x: -12, y: 0, s: 1 },
-  Bea: { x: -10, y: 0, s: 0.97 },
-  Flora: { x: 12, y: 0, s: 0.97 },
-  Pierce: { x: 10, y: 0, s: 0.97 },
-  Iris: { x: -6, y: 0, s: 0.96 },
-  Clive: { x: -4, y: 0, s: 0.98 },
-  Nora: { x: 0, y: 0, s: 1.02 },
-};
 function roomUrl(art: string): string {
   return `/rooms/room-${art}.webp`;
 }
@@ -1419,7 +1393,6 @@ function figureNameOf(name: string, isAtom: boolean): string {
 }
 function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): string {
   const fig = figureNameOf(name, isAtom);
-  const d = FACE_DIRECTION[fig] || { x: 0, y: 0, s: 1 };
   // Every Face now stands in the doorway as a full painterly portrait
   // (v133, Dec 27, 2026, at Neil's word): the 1024x2048 paintings that
   // replaced both the flat pulp portraits and the alpha-keyed hero
@@ -1427,33 +1400,46 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // the atom plate showed through it. The figures are the portraits
   // themselves, served from the Face's own folder and presented with
   // the same cover treatment Prism's portrait has always had (the
-  // is-portrait rules stand beside is-prism in the stylesheet). The
-  // portrait URLs carry the shell version (?v=133): images are served
-  // with a month-long HTTP cache and the service worker's asset cache
-  // survives shell bumps, so an unversioned swap never reached
-  // installed phones — the retired pulp portrait kept serving from
-  // cache after v127 replaced the file (the icon lesson of v79,
-  // applied to a portrait). Bump the query with the shell version
-  // whenever the portraits change again.
+  // is-portrait rules stand beside is-prism in the stylesheet).
+  // v134 (Dec 27, 2026): the cutout-era direction table is retired.
+  // It nudged and scaled each cutout within the doorway (Ruby 16px
+  // left at 0.96, Barnstormer raised 16px at 0.94); applied to a
+  // full painting it shifted and shrank the whole panel off the
+  // arch, so the painting floated in front of the room plate instead
+  // of standing as the arch's content — Neil's word on his phone:
+  // "They are not aligned." Prism's direction was always identity
+  // (0, 0, 1); every portrait now takes exactly her presentation,
+  // with no direction vars at all, and the is-portrait rules in the
+  // stylesheet state the identity transform outright.
+  // The portrait URLs carry the shell version (?v=134): images are
+  // served with a month-long HTTP cache and the service worker's
+  // asset cache survives shell bumps, so an unversioned swap never
+  // reached installed phones — the retired pulp portrait kept
+  // serving from cache after v127 replaced the file (the icon
+  // lesson of v79, applied to a portrait). Bump the query with the
+  // shell version whenever the portraits change again.
   const kind = ATOMS.some((x) => x.name === fig) ? "novas" : "supernovas";
-  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=133`;
-  return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false" style="--fx:${d.x}px;--fy:${d.y}px;--fs:${d.s}">`;
+  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=134`;
+  return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
 }
-// The Store / All Faces arch: the Face's own piece in the doorway,
-// the figure directed the same way, the name on ivory below — no
-// art behind text. Plate and figure are lazy and cached apart.
+// The Store / All Faces arch: the Face's portrait IS the arch
+// content, the name on ivory below — no art behind text. Since
+// v133 the figure is a full painting that fills the arch outright
+// (100% x 100%, cover), so the room plate that used to stand
+// behind it is no longer emitted at all (v134): it was fetched,
+// decoded and painted on every tile only to be covered, and
+// wherever the retired direction transform had shifted the
+// painting its edges showed through as a second, misaligned arch.
 function archHtml(name: string, isAtom: boolean): string {
-  return `<span class="face-arch" aria-hidden="true"><img class="arch-plate" src="${roomUrl(FACE_ROOM[name] || "diner")}" alt="" loading="lazy" decoding="async" draggable="false">${figureHtml(name, isAtom, "arch-figure", true)}</span>`;
+  return `<span class="face-arch" aria-hidden="true">${figureHtml(name, isAtom, "arch-figure", true)}</span>`;
 }
 
 type StageFace = { name: string; isAtom: boolean; direct: boolean };
 let stageFaces: StageFace[] = [];
 let stageName = "";
-let stageArtIndex = 0;
 // The piece standing in the doorway when a Face was opened, so the
 // conversation keeps the current piece above the paper.
 let doorwayArt: { name: string; index: number } | null = null;
-let stageIdleTimer: number | null = null;
 let stageDragging = false;
 
 function reducedMotion(): boolean {
@@ -1472,60 +1458,30 @@ function stageLabelOf(f: StageFace): string {
 }
 function setupStage(): void {
   const stage = document.getElementById("face-stage");
-  if (stageIdleTimer) { window.clearTimeout(stageIdleTimer); stageIdleTimer = null; }
   stageDragging = false;
   if (!stage || !stageFaces.length) return;
   let cur = Math.max(0, stageFaces.findIndex((f) => f.name === stageName));
-  let front: HTMLImageElement | null = null;
   let rebuildTimer: number | null = null;
   let suppressClick = false;
   const figures = stage.querySelector(".stage-figures") as HTMLElement;
   const labelText = stage.querySelector(".stage-label-text") as HTMLElement;
 
-  // Content instant, mood slow: the doorway cross-fades over 1.8s
-  // on two stacked plates, opacity only. Only the next piece in the
-  // rotation is decoded ahead; the rest stay unfetched.
-  function setArt(index: number, instant = false): void {
-    stageArtIndex = ((index % ROOM_ART.length) + ROOM_ART.length) % ROOM_ART.length;
-    const src = roomUrl(ROOM_ART[stageArtIndex]);
-    doorwayArt = { name: stageFaces[cur].name, index: stageArtIndex };
-    const a = stage!.querySelector('[data-plate="a"]') as HTMLImageElement;
-    const b = stage!.querySelector('[data-plate="b"]') as HTMLImageElement;
-    if (!front || instant || reducedMotion()) {
-      a.src = src; a.style.opacity = "1"; b.style.opacity = "0"; front = a;
-    } else if (!front.src.endsWith(src)) {
-      const next = front === a ? b : a;
-      const was = front;
-      const im = new Image();
-      im.src = src;
-      (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).then(() => {
-        if (!stage!.isConnected) return;
-        next.src = src;
-        requestAnimationFrame(() => { next.style.opacity = "1"; was.style.opacity = "0"; front = next; });
-      });
-    }
-    const ahead = new Image();
-    ahead.src = roomUrl(ROOM_ART[(stageArtIndex + 1) % ROOM_ART.length]);
-    ahead.decode?.().catch(() => {});
+  // The doorway no longer cross-fades room plates behind the
+  // standing Face (v134, Dec 27, 2026, at Neil's word): since v133
+  // the figure is a full portrait painting, and the two stacked
+  // plates went on being fetched, decoded, cross-faded on a 24s
+  // idle cycle and parallax-shifted on every drag behind a
+  // painting that covered the doorway — work Neil could see
+  // changing around the portrait's edges ("just in front of the
+  // changing background... slows it way down"). The plates are
+  // gone from the stage markup entirely, and with them the cycle:
+  // no plate loads, no 1.8s opacity cross-fades, no decode-ahead,
+  // no idle timer, no --px parallax. All that remains to record
+  // is which piece the conversation should keep above the paper:
+  // the current Face's own room, as before.
+  function noteDoorway(): void {
+    doorwayArt = { name: stageFaces[cur].name, index: artIndexForFace(stageFaces[cur].name) };
   }
-  // After 24 seconds without a touch or key, the doorway quietly
-  // takes the next piece and re-arms — Faces only, and never while
-  // dragging, typing, reading below the stage, or hidden. Reduced
-  // motion never cycles on its own.
-  function armIdle(): void {
-    if (stageIdleTimer) window.clearTimeout(stageIdleTimer);
-    if (reducedMotion()) { stageIdleTimer = null; return; }
-    stageIdleTimer = window.setTimeout(() => {
-      const active = document.activeElement as HTMLElement | null;
-      const typing = !!active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT");
-      if (
-        stage!.isConnected && tab === "chat" && !activePhoton && !document.hidden &&
-        !stageDragging && !typing && window.scrollY < stage!.offsetHeight / 2
-      ) setArt(stageArtIndex + 1);
-      if (stage!.isConnected) armIdle();
-    }, 24000);
-  }
-  (stage as any).__armIdle = armIdle;
 
   function figureButton(i: number, pos: number): string {
     const f = stageFaces[i];
@@ -1567,15 +1523,13 @@ function setupStage(): void {
       buildFigures();
     }
     paintLabel();
-    setArt(artIndexForFace(stageName));
-    armIdle();
+    noteDoorway();
   }
 
   stageName = stageFaces[cur].name;
   buildFigures();
   paintLabel();
-  setArt(artIndexForFace(stageName), true);
-  armIdle();
+  noteDoorway();
 
   // Silk: the swipe tracks the finger 1:1 with velocity, rAF-batched,
   // and the v8 race stays fixed — a queued frame is cancelled on
@@ -1601,7 +1555,6 @@ function setupStage(): void {
       raf = requestAnimationFrame(() => {
         raf = 0;
         stage.style.setProperty("--drag", pending + "px");
-        stage.style.setProperty("--px", pending * -0.08 + "px");
       });
   });
   function endDrag(e: PointerEvent): void {
@@ -1610,12 +1563,10 @@ function setupStage(): void {
     const d = e.clientX - x;
     x = null; stageDragging = false; stage!.classList.remove("dragging");
     stage!.style.setProperty("--drag", "0px");
-    stage!.style.setProperty("--px", "0px");
     if (dragged) {
       suppressClick = true;
       window.setTimeout(() => { suppressClick = false; }, 80);
       if (Math.abs(d) > 64 || Math.abs(vel) > 0.45) go(cur + (d < 0 ? 1 : -1), d < 0 ? 1 : -1);
-      else armIdle();
     }
     dragged = false;
   }
@@ -1629,9 +1580,6 @@ function setupStage(): void {
     else if (e.key === "ArrowLeft") { e.preventDefault(); go(cur - 1, -1); }
   });
 }
-// Any touch or key resets the doorway's idle clock.
-document.addEventListener("pointerdown", () => (document.getElementById("face-stage") as any)?.__armIdle?.(), true);
-document.addEventListener("keydown", () => (document.getElementById("face-stage") as any)?.__armIdle?.(), true);
 
 // ---------- Faces ----------
 // The people are the home screen. One portrait, one name, one line.
@@ -1833,9 +1781,6 @@ function renderChatFront(): string {
   return `<section class="front faces-front faces-stage-front">
     <div class="face-stage" id="face-stage">
       <div class="stage-room" aria-hidden="false">
-        <img class="stage-plate" data-plate="a" alt="" decoding="async" draggable="false">
-        <img class="stage-plate" data-plate="b" alt="" decoding="async" draggable="false" style="opacity:0">
-        <div class="stage-contact" aria-hidden="true"></div>
         <div class="stage-figures"></div>
       </div>
       <header class="stage-top">
