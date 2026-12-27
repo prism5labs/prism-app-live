@@ -32,7 +32,9 @@ function tileSvg(name: string): string {
 }
 
 // Portraits are served as small WebP thumbnails (public/<kind>/thumbs/,
-// 480px, ~50 KB) instead of the full portraits: every display size in
+// 400x800, ~44 KB since the v139 smoothness pass — they were 480x960
+// at ~130 KB, roughly 4x their display size's need) instead of the
+// full portraits: every display size in
 // the app is 220 CSS px or less, so the thumbnails are indistinguishable
 // on screen and the Store and Chat fronts load in a fraction of the time
 // (speed pass, Nov 22, 2026). If a thumbnail is missing (a portrait added
@@ -43,16 +45,16 @@ function tileSvg(name: string): string {
 // (~120 KB): still far beyond any display size, at a thirtieth of the
 // bytes. Since v133 (Dec 27, 2026) the full portraits are the 1024x2048
 // painterly paintings, Prism's own scale and finish; the thumbnails
-// keep the 480px width, at the paintings' own 1:2 shape.
+// keep the paintings' own 1:2 shape (400x800 since v139).
 export function portraitHtml(name: string, size: number): string {
   // Inline version for template strings; the img falls back via the
   // global handler below (window.__photonImgErr).
   const enc = encodeURIComponent(name);
-  // Every portrait URL carries the shell version (?v=138), matching
+  // Every portrait URL carries the shell version (?v=139), matching
   // figureHtml in main.ts: the month-long image HTTP cache and the
   // service worker's surviving asset cache otherwise keep serving the
   // previous portrait after a swap. Bump with the shell version.
-  const v = "?v=138";
+  const v = "?v=139";
   return `<span class="portrait" style="width:${size}px;height:${size}px"><img src="/supernovas/thumbs/${enc}.webp${v}" data-full="/supernovas/${enc}.webp${v}" alt="${name} portrait" width="${size}" height="${size}" loading="lazy" decoding="async" onerror="window.__photonImgErr(this,'${name}')"></span>`;
 }
 
@@ -63,7 +65,7 @@ export function portraitHtml(name: string, size: number): string {
 // query on every URL, for the cache reason given above.
 export function atomPortraitHtml(name: string, size: number): string {
   const enc = encodeURIComponent(name);
-  const v = "?v=138";
+  const v = "?v=139";
   return `<span class="portrait" style="width:${size}px;height:${size}px"><img src="/novas/thumbs/${enc}.webp${v}" data-full="/novas/${enc}.webp${v}" alt="${name} portrait" width="${size}" height="${size}" loading="lazy" decoding="async" onerror="window.__photonImgErr(this,'${name}')"></span>`;
 }
 

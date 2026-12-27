@@ -1393,7 +1393,7 @@ function figureNameOf(name: string, isAtom: boolean): string {
   const p: any = PHOTONS.find((x) => x.name === name);
   return p ? portraitNameOf(p) : name;
 }
-function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): string {
+function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, deferStage = false): string {
   const fig = figureNameOf(name, isAtom);
   // Every Face now stands in the doorway as a full painterly portrait
   // (v133, Dec 27, 2026, at Neil's word): the 1024x2048 paintings that
@@ -1413,7 +1413,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=138): images are
+  // The portrait URLs carry the shell version (?v=139): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1421,8 +1421,26 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
   // lesson of v79, applied to a portrait). Bump the query with the
   // shell version whenever the portraits change again.
   const kind = ATOMS.some((x) => x.name === fig) ? "novas" : "supernovas";
-  const src = `/${kind}/${encodeURIComponent(fig)}.webp?v=138`;
-  return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
+  const enc = encodeURIComponent(fig);
+  // v139 (Dec 27, 2026, smoothness pass): nobody is ever shown the
+  // full 1024x2048 painting again. The stage and the thread head
+  // take the mid-size stage derivative (640x1280, ~170 KB against
+  // the painting's ~940 KB), and the wall/Store arches take the
+  // 400x800 thumbnails the list rows already used — a full wall
+  // scroll was pulling ~21 MB of paintings into 200 px tiles. A
+  // stage neighbour is deferred one step further (deferStage): it
+  // starts on its thumbnail and is upgraded to the stage
+  // derivative the moment a swipe makes it the standing Face
+  // (see go() in setupStage), so a first open fetches one stage
+  // portrait, not three. The full painting remains the fallback
+  // if a derivative is ever missing (data-full + the shared
+  // __photonImgErr chain the list portraits use).
+  const full = `/${kind}/${enc}.webp?v=139`;
+  const stageSrc = `/${kind}/stage/${enc}.webp?v=139`;
+  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=139`;
+  const src = cls === "arch-figure" ? thumbSrc : deferStage ? thumbSrc : stageSrc;
+  const stageAttr = deferStage && cls !== "arch-figure" ? ` data-stage-src="${stageSrc}"` : "";
+  return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}"${stageAttr} data-full="${full}" onerror="window.__photonImgErr(this,'${fig}')" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
 }
 // The Store / All Faces arch: the Face's portrait IS the arch
 // content, the name on ivory below — no art behind text. Since
@@ -1432,6 +1450,10 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false): s
 // decoded and painted on every tile only to be covered, and
 // wherever the retired direction transform had shifted the
 // painting its edges showed through as a second, misaligned arch.
+// Since v139 the arch is fed by the thumbnail derivative (see
+// figureHtml): the presentation is unchanged — the painting still
+// fills the arch — but a tile no longer downloads or decodes the
+// full 1024x2048 painting to show it a few hundred pixels wide.
 function archHtml(name: string, isAtom: boolean): string {
   return `<span class="face-arch" aria-hidden="true">${figureHtml(name, isAtom, "arch-figure", true)}</span>`;
 }
@@ -1490,7 +1512,7 @@ function setupStage(): void {
   function figureButton(i: number, pos: number): string {
     const f = stageFaces[i];
     const unread = f.direct ? unreadForName(f.name) : 0;
-    return `<button type="button" class="stage-figure" data-p="${pos}" data-stage-index="${i}" ${stageAction(f)} ${pos ? 'tabindex="-1" aria-hidden="true"' : ""} aria-label="${f.direct ? "Talk to" : "Meet"} ${esc(stageLabelOf(f))}${unread ? `, ${unread} unread ${unread === 1 ? "message" : "messages"}` : ""}">${figureHtml(f.name, f.isAtom, "stage-figure-img")}</button>`;
+    return `<button type="button" class="stage-figure" data-p="${pos}" data-stage-index="${i}" ${stageAction(f)} ${pos ? 'tabindex="-1" aria-hidden="true"' : ""} aria-label="${f.direct ? "Talk to" : "Meet"} ${esc(stageLabelOf(f))}${unread ? `, ${unread} unread ${unread === 1 ? "message" : "messages"}` : ""}">${figureHtml(f.name, f.isAtom, "stage-figure-img", false, pos !== 0)}</button>`;
   }
   function buildFigures(): void {
     const n = stageFaces.length;
@@ -1517,7 +1539,17 @@ function setupStage(): void {
       figures.querySelectorAll(".stage-figure").forEach((el) => {
         const e = el as HTMLElement;
         e.dataset.p = String(Number(e.dataset.p || 0) - dir);
-        if (e.dataset.p === "0") { e.removeAttribute("aria-hidden"); e.removeAttribute("tabindex"); }
+        if (e.dataset.p === "0") {
+          e.removeAttribute("aria-hidden"); e.removeAttribute("tabindex");
+          // A neighbour arriving at the centre is upgraded from its
+          // thumbnail to the stage derivative (v139): the swipe has
+          // committed to it, so now its portrait is worth the bytes.
+          const img = e.querySelector("img[data-stage-src]") as HTMLImageElement | null;
+          if (img && img.dataset.stageSrc) {
+            img.src = img.dataset.stageSrc;
+            delete img.dataset.stageSrc;
+          }
+        }
         else { e.setAttribute("aria-hidden", "true"); e.setAttribute("tabindex", "-1"); }
       });
       if (rebuildTimer) window.clearTimeout(rebuildTimer);

@@ -593,7 +593,19 @@
 // Wrist Prism" card that binds the code to this account, and the
 // watch claims the account id itself (/api/wrist/pair/*). Client
 // ?v= advances to 138 with the shell, per the house rule.
-const CACHE = "prism5-v138";
+// v139 (Dec 27, 2026): the smoothness pass, first ship — image
+// weight. Nobody is served the full 1024x2048 paintings any more:
+// the stage and thread heads take a 640x1280 stage derivative
+// (~170 KB against ~940 KB), the wall and Store arches take the
+// thumbnails, stage neighbours start on thumbnails and upgrade
+// only when a swipe seats them, and the thumbnails themselves
+// were regenerated at 400x800 (~44 KB, was ~130 KB). In this
+// worker, a ?v=-versioned image URL is now cache-first with NO
+// background revalidation — the version query is the
+// invalidation, and the old stale-while-revalidate re-downloaded
+// up to ~940 KB behind every portrait view for nothing. Client
+// ?v= advances to 139 with the shell, per the house rule.
+const CACHE = "prism5-v139";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
@@ -608,9 +620,10 @@ const CACHE = "prism5-v138";
 // live in their own cache whose name does NOT change with the shell
 // version. Before v52 every shell bump deleted the one cache on
 // activate, so each deploy made every install re-download every
-// portrait it touched. This cache survives bumps; its entries are
-// refreshed in the background by the fetch handler below, and the
-// name is only ever changed if the asset strategy itself changes.
+// portrait it touched. This cache survives bumps; unversioned
+// entries are refreshed in the background by the fetch handler
+// below (versioned ones are final once cached, since v139), and
+// the name is only ever changed if the asset strategy itself changes.
 const ASSETS = "prism5-assets-v1";
 // The shell is the app itself. No opening movie or backdrop
 // (Neil, Dec 10, 2026 — saved for ads): nothing film-shaped is
@@ -710,6 +723,14 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.open(ASSETS).then(async (cache) => {
         const cached = await cache.match(event.request);
+        // Versioned image URLs (?v=...) are immutable by
+        // construction — a new portrait takes a new version query,
+        // so a cache hit is final and no background revalidation
+        // fires (v139: the revalidation re-downloaded whole
+        // portraits behind every view and almost never found
+        // anything new). Unversioned paths keep the old
+        // stale-while-revalidate refresh.
+        if (cached && url.searchParams.has("v")) return cached;
         const network = fetch(event.request)
           .then((res) => {
             if (res.ok) cache.put(event.request, res.clone()).catch(() => {});
