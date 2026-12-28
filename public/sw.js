@@ -632,7 +632,25 @@
 // manifest now (10.5 KB each, was 249 KB PNG apiece); the favicon
 // PNG is palette-quantised. Client ?v= advances to 141 with the
 // shell, and the icon URLs take ?v=141 with it.
-const CACHE = "prism5-v141";
+// v142 (Dec 27, 2026): the first-minute pass — comprehension for a
+// stranger, no behaviour change for owners. The boot cover gains
+// the house lede under the wordmark (its two seconds stand, as
+// chosen Dec 22). The first-open chooser explains what a Face is,
+// anchors the from-prices, renames its skip "Browse first — no
+// account needed", and remembers the dismissal on the device. The
+// stage gains a swipe hint and a cross-side row for visitors who
+// own no one; wall tiles gain each Face's focus line; Face and tier
+// cards qualify the 300-chats line ("included with any purchase")
+// and carry the concrete inclusion lists; card kind lines gain
+// plain descriptors ("Supernova — the full helper"); the pricing
+// button reads "See the price — in plain words"; the pricing sheet
+// warns a guest that a purchase unlocks on this device only, and
+// its explainer teaches Face/Nova/Supernova (not "Launch") with the
+// 3% fee moved up into How paying works; Satellite stands on the
+// business Store front and the shelf row names its from-price; the
+// composer placeholder reads "Message {Face}…". Client ?v=
+// advances to 142 with the shell.
+const CACHE = "prism5-v142";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

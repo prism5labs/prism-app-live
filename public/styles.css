@@ -542,6 +542,8 @@ textarea { width: 100%; resize: vertical; }
 .chooser-mark { width: 56px; height: 64px; object-fit: cover; border-radius: var(--r-field); margin-bottom: 8px; }
 .chooser-card h1 { font-size: var(--t-display); margin-bottom: 4px; }
 .chooser-lede { color: var(--ink-soft); font-size: var(--t-read); line-height: var(--lh-read); margin-bottom: 16px; }
+.chooser-line { color: var(--ink-soft); font-size: var(--t-caption); line-height: 1.45; margin: 0 auto 10px; max-width: 340px; }
+.stage-hint { text-align: center; margin: 10px 0 2px; }
 .chooser-signin { width: 100%; padding: 12px; font-size: var(--t-body); margin-bottom: 10px; }
 /* The doors are pictures now (Nov 22, 2026 declutter): the poster
    carries the door, the label underneath just names it. The fine
@@ -2675,6 +2677,10 @@ html.read-contrast .page-title, html.read-contrast .section-title { color: #FFF6
 .face-tile-line {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   color: var(--ink-soft); font-size: var(--t-caption); line-height: 1.4; margin: 0 3px;
+}
+.face-tile-focus {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: var(--ink); font-size: var(--t-caption); line-height: 1.4; margin: 2px 3px 0; opacity: .78;
 }
 .face-tile-pin {
   position: absolute; top: 17px; right: 17px; padding: 3px 8px; border-radius: var(--r-pill);

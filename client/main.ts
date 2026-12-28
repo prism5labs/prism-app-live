@@ -664,7 +664,7 @@ function productDescription(p: (typeof PRODUCTS)[number]): string {
   return d.charAt(0).toUpperCase() + d.slice(1);
 }
 function pricingButton(kind: string, id: string, line = ""): string {
-  return `${line ? `<p class="fine">${esc(line)}</p>` : ""}<button type="button" class="btn primary" data-action="pricing-open" data-kind="${esc(kind)}" data-id="${esc(id)}">Understand our pricing</button>`;
+  return `${line ? `<p class="fine">${esc(line)}</p>` : ""}<button type="button" class="btn primary" data-action="pricing-open" data-kind="${esc(kind)}" data-id="${esc(id)}">See the price — in plain words</button>`;
 }
 function ownsPhoton(name: string): boolean {
   return state?.freeCode === true || (state?.ownedSupernovas || []).includes(name);
@@ -687,11 +687,12 @@ function photonCardHtml(p: (typeof PHOTONS)[number]): string {
   return cardShell(face, `
     <div class="card-hero card-arch">${archHtml(p.name, false)}</div>
     <h2 class="card-title">${esc(face)}</h2>
-    <p class="card-kind">Supernova · ${esc(p.pronoun)}</p>
+    <p class="card-kind">Supernova — the full helper · ${esc(p.pronoun)}</p>
     <p class="card-tagline">${esc(p.tagline)}</p>
     <p><b>What ${esc(face)} does out of the box:</b> ${esc(p.focus)}</p>
     <p class="card-intro">“${esc(p.intro.replaceAll("{name}", face))}”</p>
-    ${cardStats([["Tuning", "Seven yes/no questions set how it talks, so it focuses on what matters to you"], ["Chats", "300 chats a month, free forever"]])}
+    <ul class="included-list">${BUSINESS_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul>
+    ${cardStats([["Tuning", "Seven yes/no questions set how it talks, so it focuses on what matters to you"], ["Chats", "300 chats a month included with any purchase — free forever after"]])}
     <p class="fine">A Supernova is unlimited in usefulness: each Supernova has a focus out of the box but does far more, and becomes you through use.</p>
     <div class="card-actions">${owned ? `<span class="owned-badge">Yours</span><button class="btn primary" data-action="card-chat" data-photon="${esc(p.name)}">Start chatting</button>` : pricingButton("photon", p.name, `Make ${face} yours when you're ready.`)}</div>`);
 }
@@ -711,9 +712,9 @@ function productCardHtml(p: (typeof PRODUCTS)[number]): string {
 function tierCardHtml(tier: TierId): string {
   const shell = (title: string, kind: string, body: string) =>
     cardShell(title, `<div class="card-hero"><img class="card-poster" src="/brand/starburst.jpg" loading="lazy" decoding="async" alt=""></div><h2 class="card-title">${esc(title)}</h2><p class="card-kind">${esc(kind)}</p>${body}<div class="card-actions">${ownsTier(tier) ? `<span class="owned-badge">Yours</span>` : pricingButton("tier", tier)}</div>`);
-  if (tier === "supernova") return shell("Supernova", "The full helper", `<p>The full helper — every job duty, in one Face, written carefully and tested until it works; how it talks is set by seven plain yes/no questions.</p>${cardStats([["Tuning", "Seven yes/no questions set how it talks"], ["Chats", "300 chats a month, free forever"]])}<p class="fine">The whole front office in one: messages, calendar, paperwork, and anything else that comes up — and it learns how you like things done.</p>`);
-  if (tier === "satellite") return shell("Satellite", "One job duty", `<p>One Face, one job duty, written and tested the same careful way.</p>${cardStats([["Chats", "300 chats a month, free forever"]])}`);
-  if (tier === "nova") return shell("Nova", "For your own day", `<p>A helper for your own day: new mail that needs you, replies in your words, your calendar and reminders, a morning briefing, and gentle check-ins.</p><ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul><p class="fine">The business set stays locked on Nova alone — it opens with a business Launch, Supernova or Satellite, on the Business side.</p>${cardStats([["Chats", "300 chats a month, free forever"]])}`);
+  if (tier === "supernova") return shell("Supernova", "The full helper", `<p>The full helper — every job duty, in one Face, written carefully and tested until it works; how it talks is set by seven plain yes/no questions.</p>${cardStats([["Tuning", "Seven yes/no questions set how it talks"], ["Chats", "300 chats a month included with any purchase — free forever after"]])}<p class="fine">The whole front office in one: messages, calendar, paperwork, and anything else that comes up — and it learns how you like things done.</p>`);
+  if (tier === "satellite") return shell("Satellite", "One job duty", `<p>One Face, one job duty, written and tested the same careful way.</p>${cardStats([["Chats", "300 chats a month included with any purchase — free forever after"]])}`);
+  if (tier === "nova") return shell("Nova", "For your own day", `<p>A helper for your own day: new mail that needs you, replies in your words, your calendar and reminders, a morning briefing, and gentle check-ins.</p><ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul><p class="fine">The business set stays locked on Nova alone — it opens with a business helper — a Supernova or a Satellite — on the Business side.</p>${cardStats([["Chats", "300 chats a month included with any purchase — free forever after"]])}`);
   if (tier === "personal-upkeep") return shell("Personal Upkeep", "Optional care", `<p>Updates as they come out, and help first when you need it — only if you want it.</p><p class="fine">Never required. Every purchase already includes 300 chats a month, free forever.</p>`);
   return shell("Upkeep", "Optional care", `<p>${esc(UPKEEP_COPY.body)}</p>${cardStats([["Includes", UPKEEP_COPY.included.join(" · ")], ["Required?", "Never — every purchase already includes 300 chats a month, free forever"]])}`);
 }
@@ -727,13 +728,13 @@ function personalityCardHtml(): string {
 
 function pricingExplanationHtml(): string {
   return `<div class="pricing-body">
-    <p><b>First, what are these things?</b> A Launch is what gives this app someone to talk to. With no Launch, there is no one to talk to. A Launch comes in two kinds: a Supernova for a business, or a Nova for your own day. Each one has its own way of helping, like reading your messages with you, checking your calendar, or drafting notes in your words.</p>
+    <p><b>First, what are these things?</b> A Face is who you talk to in this app — an assistant with a name, a voice, and a job. Faces come in two kinds: a Supernova for a business, or a Nova for your own day. Each one has its own way of helping, like reading your messages with you, checking your calendar, or drafting notes in your words.</p>
     <p><b>A Spark</b> is one button for one job. You press it, it does that one job, and you can press it again as often as you like. It never runs out and it never dies. <b>A Plug</b> is the same idea, except you do not press anything. It runs on its own, in the background, and does its job without being asked.</p>
     <p><b>A Supernova</b> is the full helper. It is the whole front office in one: messages, calendar, paperwork, and anything else that comes up, and it learns how you like things done. <b>A Satellite</b> is a smaller version of the same thing, for one job at a time, with one way of talking and one way of looking. <b>Nova</b> is the helper for your own day, not a business: one inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins. The business set — inbox, calendar and files worked in chat, Switchboard — email to contacts who have approved you, checks and reminders, more than one account, and a helper who knows your business — stays locked on Nova alone, and opens with a Supernova or a Satellite.</p>
     <p><b>Upkeep</b> is the care that keeps your helper working well: unlimited chats, updates as they come out, help first when you need it, and talking out loud instead of typing. Upkeep is never required. Every purchase already includes 300 chats a month, free forever, with no monthly payment needed.</p>
-    <p><b>How paying works.</b> Some things you pay for once, and then they are yours forever. That is how Sparks, Plugs, Supernova, and Satellite work when you buy them outright. Or you can pay month by month instead. Paying monthly costs less at the start, and if you stop paying, the live help pauses until you start again. What you already bought stays on your phone, nothing is deleted and nothing is chased. Paying for two years at a time costs less each month, because you are committing for longer. Paying for a whole year at once costs the same as 11 months, so the 12th month is free.</p>
+    <p><b>How paying works.</b> Some things you pay for once, and then they are yours forever. That is how Sparks, Plugs, Supernova, and Satellite work when you buy them outright. Or you can pay month by month instead. Paying monthly costs less at the start, and if you stop paying, the live help pauses until you start again. What you already bought stays on your phone, nothing is deleted and nothing is chased. Paying for two years at a time costs less each month, because you are committing for longer. Paying for a whole year at once costs the same as 11 months, so the 12th month is free. One more thing, up front: the card company adds a small fee of 3 percent, and the checkout page shows you the full total before you pay anything, so there are no surprises.</p>
     <p><b>Why does it cost what it does?</b> Each helper is written out, line by line, for the way you actually work, then tested until it works properly, and then kept working with updates. You are paying for that work, and for a helper that is built around your day, not a generic one.</p>
-    <p><b>The small print, in plain words.</b> When you pay, the card company adds a small fee of 3 percent, and the checkout page shows you the full total before you pay anything, so there are no surprises. Everything carries a 14-day money-back promise: if it isn't for you, say so within 14 days and we refund you in full. If you buy Upkeep with your first purchase, you get 15 percent off your purchases while Upkeep stays on.</p>
+    <p><b>The small print, in plain words.</b> Everything carries a 14-day money-back promise: if it isn't for you, say so within 14 days and we refund you in full. If you buy Upkeep with your first purchase, you get 15 percent off your purchases while Upkeep stays on.</p>
     <p class="pricing-contact"><b>Questions? Please ask.</b> No question is too small, and you do not need to know anything about technology to ask it. Email us at <a href="mailto:prism5labscontact@gmail.com">prism5labscontact@gmail.com</a> or call <a href="tel:+19203937294">(920) 393-7294</a>. We will explain it in plain words, and help you pick what fits.</p>
   </div>`;
 }
@@ -797,10 +798,17 @@ function pricingSheetHtml(kind: string, id: string): string {
     offers = cardStats(personal
       ? [row("Nova, once", NOVA), row("Nova, monthly", NOVA.monthly), row("Personal Upkeep", PERSONAL_UPKEEP), row("A Spark", spark[v]), row("A Plug", plug[v])]
       : [row("Supernova, once", SUPERNOVA), row("Supernova, monthly", SUPERNOVA.monthly), row("Satellite, once", SATELLITE), row("Upkeep", UPKEEP), row("A Spark", spark[v]), row("A Plug", plug[v])])
-      + `<p>Close this and pick a face or a job — its own checkout sits on its page, after this same explanation.</p>`;
+      + `<p>Close this and tap a Face or a job — its own price, explained the same way, sits on its own card.</p>`;
   }
   const back = kind === "generic" ? "" : `<button type="button" class="btn" data-action="pricing-back" data-kind="${esc(kind)}" data-id="${esc(id)}">Back</button>`;
-  return cardShell("Understand our pricing", `<h2 class="card-title">Understand our pricing</h2>${pricingExplanationHtml()}<div class="pricing-choice"><h3>For ${esc(title)}</h3>${owned ? `<span class="owned-badge">Yours</span>` : `${perkBanner()}${offers}`}${unlockLineHtml()}${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}${back}</div>`);
+  // A guest's purchase lands on this device's anonymous account
+  // (first-minute pass, Dec 27, 2026): say so before the figures, not
+  // after the payment — signing in first is what carries a purchase
+  // to another device.
+  const guestLine = (state as any)?.auth?.signedIn
+    ? ""
+    : `<p class="fine">You are buying as a guest — it unlocks here, on this device. Sign in with Google first, and it follows you to any device.</p>`;
+  return cardShell("Understand our pricing", `<h2 class="card-title">Understand our pricing</h2>${pricingExplanationHtml()}<div class="pricing-choice"><h3>For ${esc(title)}</h3>${owned ? `<span class="owned-badge">Yours</span>` : `${guestLine}${perkBanner()}${offers}`}${unlockLineHtml()}${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}${back}</div>`);
 }
 
 function openPhotonCard(name: string, opener: HTMLElement | null) {
@@ -826,13 +834,14 @@ function atomCardHtml(a: (typeof ATOMS)[number]): string {
   const body = `
     <div class="card-hero card-arch">${archHtml(a.name, true)}</div>
     <h2 class="card-title">${esc(novaLabel(a))}</h2>
-    <p class="card-kind">Nova · ${esc(a.pronoun)}</p>
+    <p class="card-kind">Nova — for your own day · ${esc(a.pronoun)}</p>
     <p class="card-tagline">${esc(a.tagline)}</p>
     <p><b>What ${esc(novaLabel(a))} does out of the box:</b> ${esc(a.focus)}</p>
     <p class="card-intro">“${esc(a.intro.replaceAll("{name}", novaLabel(a)))}”</p>
     ${story ? `<p><b>How ${esc(novaLabel(a))} began:</b> ${esc(story)}</p>` : ""}
+    <ul class="included-list">${PERSONAL_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul>
     <div class="card-actions">
-      ${cardStats([["Chats", "300 chats a month, free forever"]])}<p class="fine">A Nova is for your own day, not a business: your inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins.</p>
+      ${cardStats([["Chats", "300 chats a month included with any purchase — free forever after"]])}<p class="fine">A Nova is for your own day, not a business: your inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins.</p>
       ${owned ? `<span class="owned-badge">Yours</span><button class="btn primary" data-action="card-chat-atom" data-atom="${esc(a.name)}">Start chatting</button>` : pricingButton("atom", a.name, `Make ${novaLabel(a)} yours when you're ready.`)}
     </div>`;
   return cardShell(novaLabel(a), body);
@@ -1431,7 +1440,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=141): images are
+  // The portrait URLs carry the shell version (?v=142): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1453,9 +1462,9 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // portrait, not three. The full painting remains the fallback
   // if a derivative is ever missing (data-full + the shared
   // __photonImgErr chain the list portraits use).
-  const full = `/${kind}/${enc}.webp?v=141`;
-  const stageSrc = `/${kind}/stage/${enc}.webp?v=141`;
-  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=141`;
+  const full = `/${kind}/${enc}.webp?v=142`;
+  const stageSrc = `/${kind}/stage/${enc}.webp?v=142`;
+  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=142`;
   const src = cls === "arch-figure" ? thumbSrc : deferStage ? thumbSrc : stageSrc;
   const stageAttr = deferStage && cls !== "arch-figure" ? ` data-stage-src="${stageSrc}"` : "";
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}"${stageAttr} data-full="${full}" onerror="window.__photonImgErr(this,'${fig}')" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
@@ -1655,7 +1664,7 @@ function faceTile(name: string, isAtom: boolean, owned: boolean, direct = owned)
     ? `data-action="open-face" data-photon="${esc(name)}"`
     : isAtom ? `data-action="atom-info" data-atom="${esc(name)}"` : `data-action="photon-info" data-photon="${esc(name)}"`;
   const unread = direct ? unreadForName(name) : 0;
-  return `<button class="face-tile" ${action} aria-label="${direct ? "Talk to" : "Meet"} ${esc(label)}${unread ? `, ${unread} unread ${unread === 1 ? "message" : "messages"}` : ""}">${portrait}${unread ? `<span class="face-tile-unread" aria-hidden="true">${unread > 99 ? "99+" : unread}</span>` : ""}<span class="face-tile-name">${esc(label)}</span><span class="face-tile-line">${esc(f.tagline)}</span>${direct && isPinnedFace(name) ? `<span class="face-tile-pin">Pinned</span>` : owned && !direct ? `<span class="face-tile-pin">Yours</span>` : ""}</button>`;
+  return `<button class="face-tile" ${action} aria-label="${direct ? "Talk to" : "Meet"} ${esc(label)}${unread ? `, ${unread} unread ${unread === 1 ? "message" : "messages"}` : ""}">${portrait}${unread ? `<span class="face-tile-unread" aria-hidden="true">${unread > 99 ? "99+" : unread}</span>` : ""}<span class="face-tile-name">${esc(label)}</span><span class="face-tile-line">${esc(f.tagline)}</span><span class="face-tile-focus">${esc(f.focus)}</span>${direct && isPinnedFace(name) ? `<span class="face-tile-pin">Pinned</span>` : owned && !direct ? `<span class="face-tile-pin">Yours</span>` : ""}</button>`;
 }
 function faceWall(ownedOnly: boolean): string {
   if (ownedOnly) {
@@ -1829,7 +1838,7 @@ function renderChatFront(): string {
       ? `<h2 class="faces-section-title">All Faces</h2>
     <p class="page-lede">Everyone you own. Tap a portrait to talk, or keep the Faces you use most close at hand.</p>
     ${allFacesWall()}`
-      : `<h2 class="faces-section-title">All Faces</h2><p class="page-lede">Meet them.</p>${faceWall(false)}`}
+      : `<h2 class="faces-section-title">All Faces</h2><p class="page-lede">Meet them — tap a portrait to see what each one does.</p>${faceWall(false)}`}
     <button class="plain-row" data-action="faces-close-at-hand"><span>${closeFaces.length ? "Close at hand" : "Faces"}<small>${closeFaces.length ? "Only the Faces you kept" : "Back to your Faces"}</small></span><span aria-hidden="true">›</span></button>
     ${googleOffer}
   </section>`;
@@ -1862,7 +1871,11 @@ function renderChatFront(): string {
         ? closeFaces.length
           ? `<button class="plain-row" data-action="faces-all"><span>All Faces<small>Everyone you own — and who stays close at hand</small></span><span aria-hidden="true">›</span></button>`
           : `<button class="plain-row" data-action="faces-all"><span>Close at hand<small>Keep the Faces you use most here</small></span><span aria-hidden="true">›</span></button>`
-        : `<button class="plain-row" data-action="faces-all"><span>All Faces<small>Meet them.</small></span><span aria-hidden="true">›</span></button>`}
+        : `<p class="fine stage-hint">Swipe to meet them all. Tap the arrow to meet each one properly.</p>
+      <button class="plain-row" data-action="faces-all"><span>All Faces<small>Meet them.</small></span><span aria-hidden="true">›</span></button>
+      ${sideOrDefault() === "personal"
+        ? `<button class="plain-row" data-action="side-pick" data-side="business"><span>Running a business instead?<small>Meet the Supernovas — the full helpers</small></span><span aria-hidden="true">›</span></button>`
+        : `<button class="plain-row" data-action="side-pick" data-side="personal"><span>For your own day instead?<small>Meet the Novas — the personal helpers, from $79</small></span><span aria-hidden="true">›</span></button>`}`}
       ${googleOffer}
     </div>
   </section>`;
@@ -2005,7 +2018,7 @@ function renderChatThread(): string {
       <div id="chat-error" class="chat-error" hidden></div>
       ${editingMessageId !== null ? `<div class="edit-bar"><span>Editing your message</span><button type="button" class="edit-cancel" data-action="cancel-edit-message">Cancel</button></div>` : ""}
       <form id="chat-form" class="composer">
-        <input id="chat-input" type="text" placeholder="${editingMessageId !== null ? "Fix your message…" : `Ask ${esc(face)} anything…`}" autocomplete="off" aria-label="Message">
+        <input id="chat-input" type="text" placeholder="${editingMessageId !== null ? "Fix your message…" : `Message ${esc(face)}…`}" autocomplete="off" aria-label="Message">
         <button class="send" type="submit" aria-label="${editingMessageId !== null ? "Save edited message" : "Send message"}">${SEND_SVG}</button>
       </form>
       ${researchOpen ? `<form id="research-form" class="research-row">
@@ -3623,8 +3636,9 @@ function renderStore(): string {
     ${perkReadyLine()}
     ${faceWall(false)}
     ${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}
+    ${personal ? "" : `<div class="plain-list">${row("satellite", "Satellite", "One job duty, one Face — the smaller Supernova")}</div>`}
     <div class="plain-list store-doors">
-      <button class="plain-row" data-action="store-shelf-toggle" aria-expanded="${storeShelfOpen}"><span>More helpers, Sparks &amp; Plugs<small>One job each, and the care plans</small></span><span aria-hidden="true">${storeShelfOpen ? "⌄" : "›"}</span></button>
+      <button class="plain-row" data-action="store-shelf-toggle" aria-expanded="${storeShelfOpen}"><span>Sparks &amp; Plugs — one-job helpers from $19<small>One job each, and the care plans</small></span><span aria-hidden="true">${storeShelfOpen ? "⌄" : "›"}</span></button>
     </div>
     ${shelf}
     <div class="plain-list"><button class="plain-row" data-action="pricing-open" data-kind="generic" data-id=""><span>Understand our pricing<small>In plain words, before any figure</small></span><span aria-hidden="true">›</span></button></div>
@@ -3948,6 +3962,7 @@ function accountCard(): string {
       <h2>Your account</h2>
       <p>You are not signed in — your Supernovas, chats, and purchases live on this device only right now, and signing in with Google takes them to any device.</p>
       <p class="fine">Signing in creates your account, and it comes with two things: a story for your first Supernova, and a welcome offer for 10 days.</p>
+      <p class="fine">New here? Open Faces and tap any portrait to meet the helpers — no account needed to look around.</p>
       <div class="row"><button class="btn primary" data-action="signin">Sign in with Google</button></div>
       <p class="fine">We see only your name and email — nothing else from your Google account is read or kept.</p>
     </div>`;
@@ -4106,9 +4121,9 @@ function businessLockedCard(): string {
   if (!hasPersonal || hasBusiness) return "";
   return `<div class="card">
     <h2>The business set — locked</h2>
-    <p class="fine">Nova is for your own day — these stay locked unless you own a business Launch:</p>
+    <p class="fine">Nova is for your own day — these stay locked unless you own a business helper (a Supernova or a Satellite):</p>
     <ul class="included-list">${BUSINESS_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul>
-    <div class="row"><button class="btn primary" data-action="goto" data-tab="store">See business Launches in the Store</button></div>
+    <div class="row"><button class="btn primary" data-action="goto" data-tab="store">See business helpers in the Store</button></div>
   </div>`;
 }
 
@@ -4886,8 +4901,14 @@ document.addEventListener("click", async (e) => {
     );
   } else if (action === "chooser-skip") {
     // Continue into the app without signing in — and without picking a
-    // door. Nothing is stored, so the chooser shows again on the next
-    // open until a door is picked.
+    // door. The dismissal is remembered on this device (Dec 27, 2026,
+    // first-minute pass), so browsing first is not re-gated on every
+    // open; the doors stay in the Store and in You.
+    try {
+      localStorage.setItem("prism5.chooserSkipped", "1");
+    } catch {
+      // Private mode: the chooser may return next open; nothing breaks.
+    }
     hideChooser();
   } else if (action === "signout") {
     // Sign-out is local only: drop this device's account id and start
@@ -6258,11 +6279,22 @@ let chooserShown = false;
 // inbox they just connected would be jarring. Only this boot is
 // suppressed — a later fresh open can still show it.
 let suppressChooserOnce = false;
+function chooserDismissed(): boolean {
+  try {
+    return localStorage.getItem("prism5.chooserSkipped") === "1";
+  } catch {
+    return false;
+  }
+}
 function maybeShowChooser(): void {
   if (chooserShown) return;
   if (suppressChooserOnce) return;
   // A door already picked on this device: never show it again here.
   if (loadSide() !== "") return;
+  // Browsing first is a settled choice too (Dec 27, 2026, first-minute
+  // pass): a visitor who tapped "Browse first" is not re-gated on
+  // every open — the doors stay one tap away in the Store and in You.
+  if (chooserDismissed()) return;
   // State is not loaded yet: init calls this again after render.
   if (!state) return;
   // A door already picked on the account — on another device, or on
@@ -6280,12 +6312,14 @@ function maybeShowChooser(): void {
     <img class="chooser-mark" src="/icons/icon-192.png" alt="">
     <h1>Prism 5</h1>
     <p class="chooser-lede">One assistant that does it all, and becomes a second you.</p>
+    <p class="chooser-line">A Face is an assistant with a name, a voice, and a job — she learns how you work. Meet them free; no account needed to look around.</p>
+    <p class="chooser-line">Novas from $79, once · Supernovas from $499, once — every price explained in plain words before you pay.</p>
     <div class="chooser-doors">
       <button class="chooser-door" data-action="side-pick" data-side="business"><img src="/brand/gem.jpg" alt=""><span>For my business</span></button>
       <button class="chooser-door" data-action="side-pick" data-side="personal"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><span>For me, personally</span></button>
     </div>
     <button class="btn primary chooser-signin" data-action="signin">Sign in or create account with Google</button>
-    <button class="chooser-skip" data-action="chooser-skip">Continue without signing in</button>
+    <button class="chooser-skip" data-action="chooser-skip">Browse first — no account needed</button>
   </div>`;
   document.body.appendChild(el);
 }
