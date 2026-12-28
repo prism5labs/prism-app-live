@@ -695,7 +695,21 @@
 // the marketed trial actually begins (no card, no charge, no
 // auto-renew; it stops on day 14 unless you say go). Client ?v=
 // advances to 144 with the shell.
-const CACHE = "prism5-v146";
+// v147 (Dec 27, 2026): server-only change — the wrist voice was
+// shipping silence. The v145 encode (Gemini PCM at 24 kHz into the
+// bundled lamejs at 32 kbps) measures as digital silence out
+// (ffmpeg mean level -91 dB, true peak -81 dB): at that rate and
+// bitrate pair the encoder drops to 22050 Hz and encodes nothing,
+// which is the total silence the owner heard on the wrist while
+// the watch reported it was playing. Wrist speech now conditions
+// the PCM first — peak-normalised toward -1 dBFS (boost capped at
+// +12 dB) and resampled to 16 kHz — and encodes at 24 kbps, a
+// measured-healthy configuration that is also a quarter lighter
+// per reply than the file it replaces; the spoken cap tightens
+// from ~600 to ~400 characters so the whole say leg (generation
+// plus the chunked watch link) shortens with it. No client
+// change; the bump is the house rule for every build.
+const CACHE = "prism5-v147";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

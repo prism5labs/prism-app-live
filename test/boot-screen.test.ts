@@ -90,6 +90,6 @@ describe("boot screen: source wiring", () => {
   });
 
   test("cache bump is present", () => {
-    expect(swSrc).toContain('const CACHE = "prism5-v146"');
+    expect(swSrc).toContain('const CACHE = "prism5-v147"');
   });
 });

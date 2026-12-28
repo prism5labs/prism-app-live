@@ -517,13 +517,84 @@ async function speakElevenLabs(
 }
 
 // Gemini TTS answers with raw PCM (audio/L16, usually 24 kHz mono).
-// The watch's player takes MP3, so the PCM is encoded here.
-async function pcmToMp3(pcm: Uint8Array, sampleRate: number): Promise<Uint8Array> {
+// The watch's player takes MP3, so the PCM is encoded here — after
+// two conditioning steps that exist because of what the field taught:
+//
+//   Level. The provider's PCM level varies reply to reply, so the
+//   samples are peak-normalised to just under full scale (boost
+//   capped at +12 dB so a quiet reply is lifted, never so far that
+//   room noise becomes the programme). A watch speaker has no
+//   headroom to spare; the file itself must arrive loud.
+//
+//   Rate. The encode runs at 16 kHz / 24 kbps, wideband speech at
+//   three-quarters of the previous payload. The rate is also a
+//   correctness matter, not just size: the bundled lamejs encoder
+//   (verified by measurement, Dec 27, 2026) silently encodes
+//   DIGITAL SILENCE at (24 kHz in, 32 kbps) — it drops to 22050 Hz
+//   and outputs a mean level of -91 dB, which is exactly the
+//   "plays, but no volume at all" the owner reported from the
+//   wrist. (22050, 24) and (32000, 32) fail the same way;
+//   (16000, 24), (16000, 32), (22050, 32) and (24000, 40+)
+//   measure healthy. The constants below stay in the measured-
+//   healthy set, and the wrist tests pin them there.
+export const SPEECH_SAMPLE_RATE = 16000;
+export const SPEECH_BITRATE_KBPS = 24;
+export const WRIST_SPEECH_CAP = 400;
+const SPEECH_PEAK_TARGET = 0.89; // ≈ -1 dBFS
+const SPEECH_MAX_BOOST = 4; // +12 dB, no more
+
+export function normalizeSpeechSamples(samples: Int16Array): Int16Array {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const a = Math.abs(samples[i]);
+    if (a > peak) peak = a;
+  }
+  const out = new Int16Array(samples.length);
+  if (peak === 0) {
+    out.set(samples);
+    return out;
+  }
+  const gain = Math.min((SPEECH_PEAK_TARGET * 32767) / peak, SPEECH_MAX_BOOST);
+  if (gain === 1) {
+    out.set(samples);
+    return out;
+  }
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.round(samples[i] * gain);
+    out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+  }
+  return out;
+}
+
+export function resampleSpeechSamples(
+  samples: Int16Array,
+  fromRate: number,
+  toRate: number,
+): Int16Array {
+  if (fromRate === toRate || samples.length === 0) return samples;
+  const outLen = Math.max(1, Math.round((samples.length * toRate) / fromRate));
+  const out = new Int16Array(outLen);
+  const step = fromRate / toRate;
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * step;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = samples[idx];
+    const b = idx + 1 < samples.length ? samples[idx + 1] : a;
+    out[i] = Math.round(a + (b - a) * frac);
+  }
+  return out;
+}
+
+export async function pcmToMp3(pcm: Uint8Array, sampleRate: number): Promise<Uint8Array> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
-  const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
-  // 32 kbps mono is ample for speech on a watch speaker and halves
-  // the bytes the watch link has to carry (was 64).
-  const encoder = new Mp3Encoder(1, sampleRate, 32);
+  const raw = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
+  const samples = resampleSpeechSamples(
+    normalizeSpeechSamples(raw),
+    sampleRate,
+    SPEECH_SAMPLE_RATE,
+  );
+  const encoder = new Mp3Encoder(1, SPEECH_SAMPLE_RATE, SPEECH_BITRATE_KBPS);
   const chunks: Uint8Array[] = [];
   for (let i = 0; i < samples.length; i += 1152) {
     const data = encoder.encodeBuffer(samples.subarray(i, i + 1152));
@@ -615,6 +686,19 @@ async function finishGeminiSpeech(audioPart: any, text: string): Promise<SpeakRe
   const rateMatch = /rate=(\d+)/.exec(mime);
   const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
   const pcm = new Uint8Array(Buffer.from(audioPart.inlineData.data, "base64"));
+  // A provider that answers with silent PCM is a distinct failure
+  // from a dead encoder; name it in the log when it happens so the
+  // two are never confused again (Dec 27, 2026: the encoder was the
+  // silent one, the provider's PCM measured healthy).
+  let pcmPeak = 0;
+  const pcmSamples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
+  for (let i = 0; i < pcmSamples.length; i++) {
+    const a = Math.abs(pcmSamples[i]);
+    if (a > pcmPeak) pcmPeak = a;
+  }
+  if (pcmPeak === 0) {
+    console.error("wrist say: Gemini returned silent PCM (peak 0) — provider-side silence");
+  }
   const mp3 = await pcmToMp3(pcm, sampleRate);
   return { ok: true, mp3, provider: "gemini", voiceName: geminiTtsVoice(), spokenText: text };
 }
@@ -632,10 +716,11 @@ export async function wristSpeak(
   }
   // A wrist reply rides the watch link as base64 in ~3.5 KB chunks
   // inside a 60-second request budget, so the spoken form is capped
-  // far below the phone's: ~600 characters is roughly forty seconds
-  // of speech, a reply a watch should carry. The full text always
-  // travels separately as text.
-  const spoken = trimForSpeech(text, 600);
+  // far below the phone's: ~400 characters is roughly twenty-five
+  // seconds of speech — at 24 kbps a worst case near 75 KB — a
+  // reply a watch should carry. The full text always travels
+  // separately as text.
+  const spoken = trimForSpeech(text, WRIST_SPEECH_CAP);
   if (!spoken) return { ok: false, status: 400, error: "text_required", message: "There is nothing to say." };
   if (providers.elevenlabs) {
     const r = await speakElevenLabs(accountId, photon, spoken);

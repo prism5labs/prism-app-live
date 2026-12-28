@@ -31,6 +31,12 @@ const {
   normalizePairCode,
   wristTranscribe,
   wristSpeak,
+  normalizeSpeechSamples,
+  resampleSpeechSamples,
+  pcmToMp3,
+  SPEECH_SAMPLE_RATE,
+  SPEECH_BITRATE_KBPS,
+  WRIST_SPEECH_CAP,
 } = await import("../src/server/wrist");
 const { config } = await import("../src/server/config");
 
@@ -184,6 +190,96 @@ describe("wrist unit: speech trimming", () => {
     const trimmed = trimForSpeech(long, 200);
     expect(trimmed.length).toBeLessThanOrEqual(200);
     expect(trimmed.endsWith(".")).toBe(true);
+  });
+});
+
+describe("wrist unit: speech encode (Dec 27, 2026 silence failure)", () => {
+  // The v145 encode (24 kHz PCM in, 32 kbps) came out of the bundled
+  // lamejs as digital silence — mean level -91 dB measured with
+  // ffmpeg — which is the total silence the owner heard on the
+  // wrist. These tests pin the measured-healthy configuration and
+  // the PCM conditioning that decides the delivered loudness.
+  const KNOWN_SILENT: [number, number][] = [
+    [24000, 32],
+    [22050, 24],
+    [32000, 32],
+  ];
+
+  test("the encode configuration is in the measured-healthy set", () => {
+    expect(SPEECH_SAMPLE_RATE).toBe(16000);
+    expect(SPEECH_BITRATE_KBPS).toBe(24);
+    for (const [rate, br] of KNOWN_SILENT) {
+      expect([SPEECH_SAMPLE_RATE, SPEECH_BITRATE_KBPS]).not.toEqual([rate, br]);
+    }
+  });
+
+  test("the spoken cap is the wrist budget, not the phone's", () => {
+    expect(WRIST_SPEECH_CAP).toBe(400);
+  });
+
+  test("normalisation lifts a quiet reply to near full scale", () => {
+    const quiet = new Int16Array(4800).fill(0);
+    for (let i = 0; i < quiet.length; i++) quiet[i] = Math.round(8000 * Math.sin(i / 10));
+    const out = normalizeSpeechSamples(quiet);
+    let peak = 0;
+    for (const s of out) peak = Math.max(peak, Math.abs(s));
+    expect(peak).toBeGreaterThan(0.85 * 32767);
+    expect(peak).toBeLessThanOrEqual(0.9 * 32767);
+  });
+
+  test("normalisation never clips a hot reply and leaves silence alone", () => {
+    const hot = new Int16Array([30000, -31000, 12345, 0]);
+    const out = normalizeSpeechSamples(hot);
+    let peak = 0;
+    for (const s of out) peak = Math.max(peak, Math.abs(s));
+    expect(peak).toBeLessThanOrEqual(0.9 * 32767);
+    const silent = normalizeSpeechSamples(new Int16Array([0, 0, 0]));
+    expect(Array.from(silent)).toEqual([0, 0, 0]);
+  });
+
+  test("normalisation caps the boost at +12 dB", () => {
+    const faint = new Int16Array([100, -100, 50]);
+    const out = normalizeSpeechSamples(faint);
+    expect(Math.abs(out[0])).toBeLessThanOrEqual(400);
+  });
+
+  test("resampling 24 kHz to 16 kHz keeps two-thirds of the samples", () => {
+    const src = new Int16Array(24000).fill(1000);
+    const out = resampleSpeechSamples(src, 24000, 16000);
+    expect(out.length).toBe(16000);
+    expect(resampleSpeechSamples(src, 24000, 24000).length).toBe(24000);
+  });
+
+  test("the encoded MP3 carries the pinned wire format and budget", async () => {
+    // Two seconds of loud 24 kHz speech-shaped PCM (a 440 Hz tone at
+    // a healthy level), encoded exactly as the say path encodes.
+    const seconds = 2;
+    const pcm = new Uint8Array(24000 * seconds * 2);
+    const view = new DataView(pcm.buffer);
+    for (let i = 0; i < 24000 * seconds; i++) {
+      view.setInt16(i * 2, Math.round(12000 * Math.sin((2 * Math.PI * 440 * i) / 24000)), true);
+    }
+    const mp3 = await pcmToMp3(pcm, 24000);
+    // CBR budget: 24 kbps for ~2 s of audio, within a frame or two.
+    const expected = (SPEECH_BITRATE_KBPS * 1000 * seconds) / 8;
+    expect(mp3.length).toBeGreaterThan(expected * 0.8);
+    expect(mp3.length).toBeLessThan(expected * 1.25);
+    // First frame header: MPEG-2 Layer III, 24 kbps, 16000 Hz.
+    let at = 0;
+    if (mp3[0] === 0x49 && mp3[1] === 0x44 && mp3[2] === 0x33) {
+      const tagSize = ((mp3[6] & 0x7f) << 21) | ((mp3[7] & 0x7f) << 14) | ((mp3[8] & 0x7f) << 7) | (mp3[9] & 0x7f);
+      at = 10 + tagSize;
+    }
+    expect(mp3[at]).toBe(0xff);
+    expect(mp3[at + 1] & 0xe0).toBe(0xe0);
+    const versionBits = (mp3[at + 1] >> 3) & 0x3;
+    expect(versionBits).toBe(2); // MPEG-2 (LSF)
+    const bitrateIdx = (mp3[at + 2] >> 4) & 0xf;
+    const rateIdx = (mp3[at + 2] >> 2) & 0x3;
+    const mpeg2Bitrates = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    const mpeg2Rates = [22050, 24000, 16000];
+    expect(mpeg2Bitrates[bitrateIdx]).toBe(SPEECH_BITRATE_KBPS);
+    expect(mpeg2Rates[rateIdx]).toBe(SPEECH_SAMPLE_RATE);
   });
 });
 
