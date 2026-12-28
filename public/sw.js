@@ -661,7 +661,18 @@
 // duplicates Calendra's, Keystone's is no longer circular, and
 // Prism's intro opens in the house register. Client ?v= advances
 // to 143 with the shell.
-const CACHE = "prism5-v143";
+// v144 (Dec 27, 2026): Finding 1 of the first-minute audit closed —
+// the 14-day free trial, the standing public promise, surfaces in
+// the app at every first-minute decision point: a line on the
+// chooser, a line under every card's pricing button, a paragraph in
+// the pricing explainer and a line under the offers on the pricing
+// sheet, a line on the Store front under the money-back seal, and
+// the server's not-owned refusal now names the trial beside buying.
+// Every start link goes to the trial form on the Labs site, where
+// the marketed trial actually begins (no card, no charge, no
+// auto-renew; it stops on day 14 unless you say go). Client ?v=
+// advances to 144 with the shell.
+const CACHE = "prism5-v144";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

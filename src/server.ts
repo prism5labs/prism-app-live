@@ -626,7 +626,7 @@ async function prepareChat(
       error: json({
         ok: false,
         error: "not_owned",
-        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in the You tab.`,
+        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, redeem a code in the You tab, or start the 14-day free trial every assistant starts with — no card, no charge.`,
       }),
     };
   }
@@ -1851,7 +1851,7 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       return json({
         ok: false,
         error: "not_owned",
-        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, or redeem a code in the You tab.`,
+        message: `You don't own ${photon} yet. You can buy ${photon} in the Store, redeem a code in the You tab, or start the 14-day free trial every assistant starts with — no card, no charge.`,
       });
     }
     const a = getOrCreateAccount(accountId);

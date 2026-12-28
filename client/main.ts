@@ -663,8 +663,26 @@ function productDescription(p: (typeof PRODUCTS)[number]): string {
     .replace(/^a single-purpose module that /, "Runs on its own: it ");
   return d.charAt(0).toUpperCase() + d.slice(1);
 }
+// The 14-day free trial — the standing public promise (the website
+// states it on every page: "Every assistant starts with the same
+// 14-day free trial"), surfaced in the app Dec 27, 2026, closing
+// Finding 1 of the first-minute audit. The marketed terms, kept
+// verbatim in substance: fourteen days, one real job, on your real
+// work — no card, no charge, no auto-renew, a reminder on day 11,
+// and it stops on day 14 unless you say go. The trial starts with
+// the trial form on the Labs site (it opens the visitor's email app
+// with the request written out), so every start button goes there.
+// Until this pass the word "trial" appeared nowhere in the app: a
+// stranger met a price first, and the promise never.
+const TRIAL_URL = "https://prism5labs.com/contact.html";
+function trialLinkHtml(text: string): string {
+  return `<a href="${TRIAL_URL}" target="_blank" rel="noopener">${esc(text)}</a>`;
+}
+function trialLineHtml(): string {
+  return `<p class="fine"><b>Every assistant starts with a 14-day free trial</b> — fourteen days, one real job, on your real work. No card, no charge, no auto-renew; it stops on day 14 unless you say go. ${trialLinkHtml("Start your free trial")}</p>`;
+}
 function pricingButton(kind: string, id: string, line = ""): string {
-  return `${line ? `<p class="fine">${esc(line)}</p>` : ""}<button type="button" class="btn primary" data-action="pricing-open" data-kind="${esc(kind)}" data-id="${esc(id)}">See the price — in plain words</button>`;
+  return `${line ? `<p class="fine">${esc(line)}</p>` : ""}<button type="button" class="btn primary" data-action="pricing-open" data-kind="${esc(kind)}" data-id="${esc(id)}">See the price — in plain words</button><p class="fine">Or start with the free trial — every assistant starts with one: 14 days, no card, no charge. ${trialLinkHtml("Start yours")}</p>`;
 }
 function ownsPhoton(name: string): boolean {
   return state?.freeCode === true || (state?.ownedSupernovas || []).includes(name);
@@ -733,6 +751,7 @@ function pricingExplanationHtml(): string {
     <p><b>A Supernova</b> is the full helper. It is the whole front office in one: messages, calendar, paperwork, and anything else that comes up, and it learns how you like things done. <b>A Satellite</b> is a smaller version of the same thing, for one job at a time, with one way of talking and one way of looking. <b>Nova</b> is the helper for your own day, not a business: one inbox, with replies drafted in your words, your calendar and reminders, a morning briefing, and gentle check-ins. The business set — inbox, calendar and files worked in chat, Switchboard — email to contacts who have approved you, checks and reminders, more than one account, and a helper who knows your business — stays locked on Nova alone, and opens with a Supernova or a Satellite.</p>
     <p><b>Upkeep</b> is the care that keeps your helper working well: unlimited chats, updates as they come out, help first when you need it, and talking out loud instead of typing. Upkeep is never required. Every purchase already includes 300 chats a month, free forever, with no monthly payment needed.</p>
     <p><b>How paying works.</b> Some things you pay for once, and then they are yours forever. That is how Sparks, Plugs, Supernova, and Satellite work when you buy them outright. Or you can pay month by month instead. Paying monthly costs less at the start, and if you stop paying, the live help pauses until you start again. What you already bought stays on your phone, nothing is deleted and nothing is chased. Paying for two years at a time costs less each month, because you are committing for longer. Paying for a whole year at once costs the same as 11 months, so the 12th month is free. One more thing, up front: the card company adds a small fee of 3 percent, and the checkout page shows you the full total before you pay anything, so there are no surprises.</p>
+    <p><b>Or start with the free trial.</b> Every assistant starts with the same 14-day free trial: fourteen days, one real job, on your real work — no card, no charge, no auto-renew, and a reminder on day 11. It stops on day 14 unless you say go. ${trialLinkHtml("Start your 14-day free trial")}</p>
     <p><b>Why does it cost what it does?</b> Each helper is written out, line by line, for the way you actually work, then tested until it works properly, and then kept working with updates. You are paying for that work, and for a helper that is built around your day, not a generic one.</p>
     <p><b>The small print, in plain words.</b> Everything carries a 14-day money-back promise: if it isn't for you, say so within 14 days and we refund you in full. If you buy Upkeep with your first purchase, you get 15 percent off your purchases while Upkeep stays on.</p>
     <p class="pricing-contact"><b>Questions? Please ask.</b> No question is too small, and you do not need to know anything about technology to ask it. Email us at <a href="mailto:prism5labscontact@gmail.com">prism5labscontact@gmail.com</a> or call <a href="tel:+19203937294">(920) 393-7294</a>. We will explain it in plain words, and help you pick what fits.</p>
@@ -808,7 +827,7 @@ function pricingSheetHtml(kind: string, id: string): string {
   const guestLine = (state as any)?.auth?.signedIn
     ? ""
     : `<p class="fine">You are buying as a guest — it unlocks here, on this device. Sign in with Google first, and it follows you to any device.</p>`;
-  return cardShell("Understand our pricing", `<h2 class="card-title">Understand our pricing</h2>${pricingExplanationHtml()}<div class="pricing-choice"><h3>For ${esc(title)}</h3>${owned ? `<span class="owned-badge">Yours</span>` : `${guestLine}${perkBanner()}${offers}`}${unlockLineHtml()}${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}${back}</div>`);
+  return cardShell("Understand our pricing", `<h2 class="card-title">Understand our pricing</h2>${pricingExplanationHtml()}<div class="pricing-choice"><h3>For ${esc(title)}</h3>${owned ? `<span class="owned-badge">Yours</span>` : `${guestLine}${perkBanner()}${offers}${trialLineHtml()}`}${unlockLineHtml()}${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}${back}</div>`);
 }
 
 function openPhotonCard(name: string, opener: HTMLElement | null) {
@@ -1440,7 +1459,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=143): images are
+  // The portrait URLs carry the shell version (?v=144): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1462,9 +1481,9 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // portrait, not three. The full painting remains the fallback
   // if a derivative is ever missing (data-full + the shared
   // __photonImgErr chain the list portraits use).
-  const full = `/${kind}/${enc}.webp?v=143`;
-  const stageSrc = `/${kind}/stage/${enc}.webp?v=143`;
-  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=143`;
+  const full = `/${kind}/${enc}.webp?v=144`;
+  const stageSrc = `/${kind}/stage/${enc}.webp?v=144`;
+  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=144`;
   const src = cls === "arch-figure" ? thumbSrc : deferStage ? thumbSrc : stageSrc;
   const stageAttr = deferStage && cls !== "arch-figure" ? ` data-stage-src="${stageSrc}"` : "";
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}"${stageAttr} data-full="${full}" onerror="window.__photonImgErr(this,'${fig}')" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
@@ -3636,6 +3655,7 @@ function renderStore(): string {
     ${perkReadyLine()}
     ${faceWall(false)}
     ${sealStripHtml("If it isn't for you, say so within 14 days and we refund you in full.")}
+    ${trialLineHtml()}
     ${personal ? "" : `<div class="plain-list">${row("satellite", "Satellite", "One job duty, one Face — the smaller Supernova")}</div>`}
     <div class="plain-list store-doors">
       <button class="plain-row" data-action="store-shelf-toggle" aria-expanded="${storeShelfOpen}"><span>Sparks &amp; Plugs — one-job helpers from $19<small>One job each, and the care plans</small></span><span aria-hidden="true">${storeShelfOpen ? "⌄" : "›"}</span></button>
@@ -6314,6 +6334,7 @@ function maybeShowChooser(): void {
     <p class="chooser-lede">One assistant that does it all, and becomes a second you.</p>
     <p class="chooser-line">A Face is an assistant with a name, a voice, and a job — she learns how you work. Meet them free; no account needed to look around.</p>
     <p class="chooser-line">Novas from $79, once · Supernovas from $499, once — every price explained in plain words before you pay.</p>
+    <p class="chooser-line">And every assistant starts with a 14-day free trial — no card, no charge.</p>
     <div class="chooser-doors">
       <button class="chooser-door" data-action="side-pick" data-side="business"><img src="/brand/gem.jpg" alt=""><span>For my business</span></button>
       <button class="chooser-door" data-action="side-pick" data-side="personal"><img src="/brand/starburst.jpg" alt="" loading="lazy" decoding="async"><span>For me, personally</span></button>
