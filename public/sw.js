@@ -650,7 +650,18 @@
 // business Store front and the shelf row names its from-price; the
 // composer placeholder reads "Message {Face}…". Client ?v=
 // advances to 142 with the shell.
-const CACHE = "prism5-v142";
+// v143 (Dec 27, 2026): the first-minute pass, copy tier — the fog
+// sentence on the Supernova card replaced with a plain one; the
+// customizer announces itself before a first talk; thread-menu
+// items renamed in plain words ("Talk out loud · Upkeep", "Send
+// this reply to Prism 5 Labs"); chat errors in house voice ("That
+// one didn't get through. Your words are still here…"); "in You"
+// corrected to "in the You tab" (toast + server refusal); the
+// export line drops "Markdown"; Hazel's tagline no longer
+// duplicates Calendra's, Keystone's is no longer circular, and
+// Prism's intro opens in the house register. Client ?v= advances
+// to 143 with the shell.
+const CACHE = "prism5-v143";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

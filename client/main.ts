@@ -693,7 +693,7 @@ function photonCardHtml(p: (typeof PHOTONS)[number]): string {
     <p class="card-intro">“${esc(p.intro.replaceAll("{name}", face))}”</p>
     <ul class="included-list">${BUSINESS_FEATURES.map((f) => `<li>${esc(featureLabel(f.label))}</li>`).join("")}</ul>
     ${cardStats([["Tuning", "Seven yes/no questions set how it talks, so it focuses on what matters to you"], ["Chats", "300 chats a month included with any purchase — free forever after"]])}
-    <p class="fine">A Supernova is unlimited in usefulness: each Supernova has a focus out of the box but does far more, and becomes you through use.</p>
+    <p class="fine">A Supernova starts with one focus, and learns the rest from you as you work — in time, it becomes a second you.</p>
     <div class="card-actions">${owned ? `<span class="owned-badge">Yours</span><button class="btn primary" data-action="card-chat" data-photon="${esc(p.name)}">Start chatting</button>` : pricingButton("photon", p.name, `Make ${face} yours when you're ready.`)}</div>`);
 }
 
@@ -1440,7 +1440,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=142): images are
+  // The portrait URLs carry the shell version (?v=143): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1462,9 +1462,9 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // portrait, not three. The full painting remains the fallback
   // if a derivative is ever missing (data-full + the shared
   // __photonImgErr chain the list portraits use).
-  const full = `/${kind}/${enc}.webp?v=142`;
-  const stageSrc = `/${kind}/stage/${enc}.webp?v=142`;
-  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=142`;
+  const full = `/${kind}/${enc}.webp?v=143`;
+  const stageSrc = `/${kind}/stage/${enc}.webp?v=143`;
+  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=143`;
   const src = cls === "arch-figure" ? thumbSrc : deferStage ? thumbSrc : stageSrc;
   const stageAttr = deferStage && cls !== "arch-figure" ? ` data-stage-src="${stageSrc}"` : "";
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}"${stageAttr} data-full="${full}" onerror="window.__photonImgErr(this,'${fig}')" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
@@ -1812,7 +1812,7 @@ function renderChatFront(): string {
         ${conversationSearchQuery ? `<button class="btn" type="button" data-action="search-clear">Clear</button>` : ""}
       </form>
       ${searchResultsHtml}
-      <p class="fine"><a href="${esc(api.exportAllUrl())}" download>Export all conversations</a> — one Markdown file with your conversations as they stand.</p>
+      <p class="fine"><a href="${esc(api.exportAllUrl())}" download>Export all conversations</a> — one file you can open anywhere, with your conversations as they stand.</p>
     </div>`;
   const moreOpen = facesMoreOpen || !!conversationSearchQuery;
   if (moreOpen) facesMoreBuilt = true;
@@ -2007,8 +2007,8 @@ function renderChatThread(): string {
           <button class="btn small" data-action="${isPinnedFace(p.name) ? "unpin-face" : "pin-face"}" data-photon="${esc(p.name)}">${isPinnedFace(p.name) ? "Unpin" : "Pin"}</button>
           <a class="btn small" href="${esc(api.threadExportUrl(p.name))}" download>Export</a>
           ${isAtom ? "" : `<button class="btn small" data-action="customize" data-photon="${esc(p.name)}">Customize</button>
-          <button class="btn small call" data-action="call" data-photon="${esc(p.name)}">Call · Upkeep</button>
-          <button class="btn small" data-action="report-prism" data-photon="${esc(p.name)}">Report to Prism 5</button>`}
+          <button class="btn small call" data-action="call" data-photon="${esc(p.name)}">Talk out loud · Upkeep</button>
+          <button class="btn small" data-action="report-prism" data-photon="${esc(p.name)}">Send this reply to Prism 5 Labs</button>`}
           <button class="btn small" data-action="delete-thread" data-photon="${esc(p.name)}">Delete conversation</button>
         </div>
       </div>
@@ -2158,7 +2158,7 @@ function renderCustomize(): string {
   <section class="customize">
     <button class="back-btn" data-action="custom-back">← Faces</button>
     <h2 class="page-title">Make ${esc(face)} yours</h2>
-    <p class="page-lede">Three quick steps — skip any of them and change any of it later; nothing here blocks chatting.</p>
+    <p class="page-lede">Before your first talk — thirty seconds to make this Face yours, or skip it entirely. Three quick steps; change any of it later, and nothing here blocks chatting.</p>
     <div class="custom-steps">${tabs}</div>
     ${customizeStep === 1 ? renderCustomName(p, c) : customizeStep === 2 ? renderCustomVoice(p, c) : renderCustomLook(p, c)}
     <button class="btn custom-skip-all" data-action="custom-skip-all">Skip all — start chatting</button>
@@ -2346,7 +2346,7 @@ async function sendChat(text: string): Promise<string | null> {
     threadMessages = [...threadMessages, { role: "assistant", content: gotText }];
     render();
     restoreScroll();
-    showChatError(streamErr?.message || "The reply stopped partway. Try that again in a moment.");
+    showChatError(streamErr?.message || "The reply stopped partway. Your words are still here — tap send and we'll try again.");
     restoreScroll();
     return gotText;
   }
@@ -2365,14 +2365,14 @@ async function sendChat(text: string): Promise<string | null> {
     threadMessages = threadMessages.slice(0, -1);
     render();
     restoreScroll();
-    showChatError(r?.message || "Something went wrong. Try that again in a moment.");
+    showChatError(r?.message || "That one didn't get through. Your words are still here — tap send and we'll try again.");
     return null;
   }
   // The reply came back with an error and nothing arrived. The message was
   // not saved and the meter was not touched. Show why.
   threadMessages = threadMessages.slice(0, -1);
   render();
-  showChatError(streamErr?.message || "Something went wrong. Try that again in a moment.");
+  showChatError(streamErr?.message || "That one didn't get through. Your words are still here — tap send and we'll try again.");
   return null;
 }
 
@@ -6556,7 +6556,7 @@ window.setTimeout(dismissBootScreen, 9000);
   // is one tap on the banner, not a hunt for a button.
   if (signinResult === "new") {
     toast(
-      `Account created — welcome to Prism 5${signinName ? ", " + signinName : ""}. Your welcome offer and Prism's story are in You.`,
+      `Account created — welcome to Prism 5${signinName ? ", " + signinName : ""}. Your welcome offer and Prism's story are in the You tab.`,
     );
   } else if (signinResult === "back") {
     toast(`Signed in — welcome back${signinName ? ", " + signinName : ""}.`);
