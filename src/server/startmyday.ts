@@ -172,7 +172,17 @@ export async function buildBriefing(
   timeMin: string,
   timeMax: string,
   date: string,
+  opts?: { strictWindow?: boolean },
 ): Promise<Briefing> {
+  // strictWindow (wrist day navigation, Dec 27, 2026): the caller is
+  // asking about a day OTHER than today, so the catch-up rules below
+  // (overdue reminders, undated added items) would smear today's
+  // leftovers across every neighbouring day. In strict mode a
+  // reminder belongs to the day it is due, and an added item belongs
+  // to the day it is due — or, if it has no due time, to the day it
+  // was added. The phone app's own briefing never passes the flag:
+  // for today, catch-up is the point.
+  const strictWindow = !!opts?.strictWindow;
   const items: BriefingItem[] = [];
   const cal = calendarStatus(accountId);
   let calendarMessage: string | null = null;
@@ -200,11 +210,13 @@ export async function buildBriefing(
     calendarMessage = cal.message || "Calendar is not connected yet.";
   }
 
-  // Reminders due today or overdue, not done.
+  // Reminders due today or overdue, not done. In strict mode, only
+  // reminders due inside the window belong to the day at all.
   let reminderCount = 0;
   for (const r of listReminders(accountId)) {
     if (r.done) continue;
     if (r.remindAt > timeMax) continue;
+    if (strictWindow && r.remindAt < timeMin) continue;
     reminderCount++;
     items.push({
       id: r.id,
@@ -221,10 +233,18 @@ export async function buildBriefing(
   }
 
   // Added items: open, due today or overdue, or with no due time.
+  // In strict mode an added item must belong to the window itself:
+  // its due time inside it, or — with no due time — the day it was
+  // added. (The wrist "call me back" note is an undated added item;
+  // unscoped, it stood as the only content of every day the watch
+  // looked at, which is what strict mode exists to stop.)
   let addedCount = 0;
-  const added = listDayItems(accountId).filter(
-    (d) => d.status === "open" && (!d.due || d.due <= timeMax),
-  );
+  const added = listDayItems(accountId).filter((d) => {
+    if (d.status !== "open") return false;
+    if (!strictWindow) return !d.due || d.due <= timeMax;
+    if (d.due) return d.due >= timeMin && d.due <= timeMax;
+    return d.created_at >= timeMin && d.created_at <= timeMax;
+  });
   for (const d of added) {
     addedCount++;
     items.push({

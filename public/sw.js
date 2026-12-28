@@ -709,7 +709,18 @@
 // from ~600 to ~400 characters so the whole say leg (generation
 // plus the chunked watch link) shortens with it. No client
 // change; the bump is the house rule for every build.
-const CACHE = "prism5-v147";
+// v148 (Dec 27, 2026): server-only change — the wrist Day page
+// learned to look at neighbouring days. The briefing builder gains
+// a strict-window mode (a neighbouring day holds only what belongs
+// to it: reminders due that day, added items due or added that
+// day), and the wrist briefing route takes a dayOffset, scopes any
+// day but today strictly, and leads with the day's real content —
+// calendar events, then reminders, then added items below them,
+// labelled. Before this, the Day page's only content was the
+// owner's own undated "call me back" note, which the unscoped
+// catch-up rules carried into every day. No client change; the
+// bump is the house rule for every build.
+const CACHE = "prism5-v148";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

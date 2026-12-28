@@ -1083,8 +1083,17 @@ export async function handleWristApi(req: Request, path: string): Promise<Respon
     return json({ ok: true, paired: true, accountId: claim.accountId });
   }
 
-  // GET /api/wrist/briefing?timeMin&timeMax&date — today's items, the
-  // same briefing the phone app builds, in the same shape.
+  // GET /api/wrist/briefing?timeMin&timeMax&date[&dayOffset] — one
+  // day's items, the same briefing the phone app builds, shaped for
+  // the wrist. Day navigation (Dec 27, 2026): the watch pages
+  // through neighbouring days with dayOffset; any day but today is
+  // built with a strict window, so today's overdue reminders and
+  // undated notes do not smear across the week. The wrist shape
+  // also leads with the day's real content — calendar events first,
+  // then reminders, then added items below them, labelled — where
+  // the phone briefing interleaves everything by time. (Field
+  // failure: the Day page showed only the owner's own "call me
+  // back" note standing as the day's content.)
   if (path === "/api/wrist/briefing" && method === "GET") {
     const gate = readGate(req, {});
     if (gate.error) return gate.error;
@@ -1092,7 +1101,20 @@ export async function handleWristApi(req: Request, path: string): Promise<Respon
     const timeMax = (url.searchParams.get("timeMax") || "").trim();
     const date = (url.searchParams.get("date") || "").trim();
     if (!timeMin || !timeMax || !date) return bad("timeMin, timeMax, and date are required", 400);
-    return json(await buildBriefing(gate.accountId, timeMin, timeMax, date));
+    const dayOffset = Number(url.searchParams.get("dayOffset") || 0);
+    const briefing = await buildBriefing(gate.accountId, timeMin, timeMax, date, {
+      strictWindow: Number.isFinite(dayOffset) && dayOffset !== 0,
+    });
+    const rank = (kind: string) => (kind === "event" ? 0 : kind === "reminder" ? 1 : 2);
+    const timeOf = (when: string | null) => (when ? Date.parse(when) : Number.POSITIVE_INFINITY);
+    const items = [...briefing.items]
+      .sort((a, b) => rank(a.kind) - rank(b.kind) || timeOf(a.when) - timeOf(b.when))
+      .map((i) => ({
+        ...i,
+        group: i.kind === "added" ? "added" : "day",
+        source: i.kind === "added" ? "Added item" : i.source,
+      }));
+    return json({ ...briefing, items });
   }
 
   // GET /api/wrist/bears — next game + latest result, fetched live

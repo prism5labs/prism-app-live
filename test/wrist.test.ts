@@ -39,6 +39,8 @@ const {
   WRIST_SPEECH_CAP,
 } = await import("../src/server/wrist");
 const { config } = await import("../src/server/config");
+const { buildBriefing, createDayItem } = await import("../src/server/startmyday");
+const { createReminder } = await import("../src/server/proactive");
 
 // Build a Zepp container: per packet, 4-byte big-endian length +
 // 4 flag bytes + the packet itself.
@@ -686,5 +688,39 @@ describe("wrist HTTP: ask/memo JSON shape and refusal messages", () => {
     const withAudio = await call("POST", "/api/wrist/memo", { accountId: OWNER, audioBase64: AUDIO_B64 });
     expect(withAudio.body.error).toBe("voice_not_connected");
     expect(typeof withAudio.body.message).toBe("string");
+  });
+});
+
+describe("wrist unit: briefing day scoping (Dec 27, 2026 field failure)", () => {
+  // The Day page showed only the owner's own undated "call me back"
+  // note: unscoped, an undated added item and every overdue reminder
+  // belong to EVERY day. Strict mode is what a neighbouring day gets.
+  const ACCT = "wristdaytest1";
+  const todayMin = "2026-12-27T06:00:00.000Z";
+  const todayMax = "2026-12-28T06:00:00.000Z";
+  const tomorrowMin = "2026-12-28T06:00:00.000Z";
+  const tomorrowMax = "2026-12-29T06:00:00.000Z";
+
+  createReminder(ACCT, "Overdue reminder from yesterday", "2026-12-26T15:00:00.000Z");
+  createReminder(ACCT, "Tomorrow reminder", "2026-12-28T15:00:00.000Z");
+  createDayItem(ACCT, "Call me back", "Requested from your watch", null);
+  createDayItem(ACCT, "Dated note for tomorrow", null, "2026-12-28T18:00:00.000Z");
+
+  test("today keeps the catch-up behaviour (overdue + undated included)", async () => {
+    const b = await buildBriefing(ACCT, todayMin, todayMax, "2026-12-27");
+    const titles = b.items.map((i) => i.title);
+    expect(titles).toContain("Overdue reminder from yesterday");
+    expect(titles).toContain("Call me back");
+    expect(titles).not.toContain("Tomorrow reminder");
+    expect(titles).not.toContain("Dated note for tomorrow");
+  });
+
+  test("a neighbouring day is scoped to its own window", async () => {
+    const b = await buildBriefing(ACCT, tomorrowMin, tomorrowMax, "2026-12-28", { strictWindow: true });
+    const titles = b.items.map((i) => i.title);
+    expect(titles).toContain("Tomorrow reminder");
+    expect(titles).toContain("Dated note for tomorrow");
+    expect(titles).not.toContain("Overdue reminder from yesterday");
+    expect(titles).not.toContain("Call me back");
   });
 });
