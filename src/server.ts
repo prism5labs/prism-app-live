@@ -427,7 +427,10 @@ function json(data: unknown, status = 200): Response {
 }
 
 function bad(message: string, status = 400): Response {
-  return json({ ok: false, error: message }, status);
+  // The wrist line (and any other small client) reads `message` for
+  // what to show its human; `error` alone left those clients with
+  // nothing to say. Both fields carry the words now.
+  return json({ ok: false, error: message, message }, status);
 }
 
 async function readBody(req: Request): Promise<any> {
@@ -1900,30 +1903,66 @@ async function handleApi(req: Request, path: string): Promise<Response> {
   }
 
   // POST /api/wrist/ask — the wrist voice line (Wrist Prism).
-  // Multipart recording in (audio in the "file" field, accountId and
-  // photon as form fields); the transcript goes through the very same
+  // Recording in as multipart (audio in the "file" field, accountId
+  // and photon as form fields) or as JSON with the audio base64'd
+  // (the phone service's shape — see the route body); the transcript goes through the very same
   // chat pipeline as /api/chat — prepareChat, the brain, the saved
   // thread, the meter — and the reply comes back as text plus MP3
   // audio for the watch's speaker. The rest of the wrist surface
   // (briefing, memos, Bears, Spanish, quick taps) lives in
   // server/wrist.ts and is mounted with the other module APIs below.
   if (path === "/api/wrist/ask" && method === "POST") {
-    let form: FormData;
-    try {
-      form = await req.formData();
-    } catch {
-      return bad("multipart audio required", 400);
+    // Two input shapes, one pipeline. Multipart (the original form:
+    // accountId/photon fields, audio in "file") and JSON
+    // ({ accountId, photon, audioBase64, deferAudio }) — the watch's
+    // phone service sends JSON, because its fetch cannot be trusted
+    // to carry a hand-built multipart binary body intact (field
+    // failure, Dec 27, 2026: the multipart body the server received
+    // was not the one the phone side built, and every refusal on
+    // this path then reached the watch as a bare "did not answer").
+    // deferAudio answers with the text reply only; the watch fetches
+    // the spoken reply separately from /api/wrist/say, so neither
+    // request has to carry the whole round trip inside the watch
+    // link's 60-second request budget.
+    let accountId = "";
+    let photon = "Prism";
+    let deferAudio = false;
+    let raw: Uint8Array | null = null;
+    if ((req.headers.get("content-type") || "").includes("application/json")) {
+      const body = await readBody(req);
+      accountId = String(body.accountId || "").trim();
+      photon = String(body.photon || "Prism");
+      deferAudio = body.deferAudio === true;
+      const b64 = typeof body.audioBase64 === "string" ? body.audioBase64 : "";
+      if (b64) {
+        try {
+          raw = new Uint8Array(Buffer.from(b64, "base64"));
+        } catch {
+          raw = null;
+        }
+      }
+    } else {
+      let form: FormData;
+      try {
+        form = await req.formData();
+      } catch {
+        return bad("multipart audio required", 400);
+      }
+      accountId = String(form.get("accountId") || "").trim();
+      photon = String(form.get("photon") || "Prism");
+      deferAudio = String(form.get("deferAudio") || "") === "true";
+      const file = form.get("file") ?? form.get("audio");
+      if (file && typeof file !== "string") {
+        raw = new Uint8Array(await file.arrayBuffer());
+      }
     }
-    const accountId = String(form.get("accountId") || "").trim();
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
-    const photon = String(form.get("photon") || "Prism");
     if (!isChatName(photon)) return bad("unknown photon", 400);
     const gate = wristVoiceGate(accountId, photon);
     if (gate.error) return gate.error;
-    const file = form.get("file") ?? form.get("audio");
-    if (!file || typeof file === "string") return bad("audio file required (field \"file\")", 400);
-    if (file.size === 0) return bad("audio file is empty", 400);
-    if (file.size > 10 * 1024 * 1024) return bad("audio too large", 400);
+    if (!raw) return bad("audio recording required", 400);
+    if (raw.length === 0) return bad("audio file is empty", 400);
+    if (raw.length > 10 * 1024 * 1024) return bad("audio too large", 400);
     if (!speechConfigured()) {
       return json({
         ok: false,
@@ -1931,7 +1970,6 @@ async function handleApi(req: Request, path: string): Promise<Response> {
         message: "Live voice isn't available yet — that's on us, not your watch.",
       });
     }
-    const raw = new Uint8Array(await file.arrayBuffer());
     const t = await wristTranscribe(raw);
     if (!t.ok) {
       return json({ ok: false, error: t.error, message: t.message }, t.status === 200 ? 200 : t.status);
@@ -1963,6 +2001,21 @@ async function handleApi(req: Request, path: string): Promise<Response> {
     addMessage(prep.accountId, photon, "assistant", result.reply);
     incrementMeter(prep.accountId);
     const after = getOrCreateAccount(prep.accountId);
+    if (deferAudio) {
+      // Text first: the watch shows the reply at once and fetches
+      // the spoken form from /api/wrist/say as a second, smaller
+      // request (see the route head above).
+      return json({
+        ok: true,
+        transcript: t.text,
+        sttProvider: t.provider,
+        reply: result.reply,
+        photon,
+        meter: meterState(after),
+        reply_audio_base64: null,
+        deferred_audio: true,
+      });
+    }
     // A speech failure never eats the reply: the text still goes back
     // to the wrist, with the audio marked absent.
     const s = await wristSpeak(prep.accountId, photon, result.reply);

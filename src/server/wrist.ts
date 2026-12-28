@@ -65,7 +65,8 @@ function json(data: unknown, status = 200): Response {
 }
 
 function bad(message: string, status = 400): Response {
-  return json({ ok: false, error: message }, status);
+  // See server.ts: small clients read `message`; carry it alongside.
+  return json({ ok: false, error: message, message }, status);
 }
 
 function isValidAccountId(id: string): boolean {
@@ -427,7 +428,7 @@ async function speakElevenLabs(
   let res: Response;
   try {
     res = await fetch(
-      `${ELEVENLABS_BASE}/text-to-speech/${encodeURIComponent(resolved.elevenLabsId)}?output_format=mp3_44100_128`,
+      `${ELEVENLABS_BASE}/text-to-speech/${encodeURIComponent(resolved.elevenLabsId)}?output_format=mp3_22050_32`,
       {
         method: "POST",
         headers: {
@@ -460,7 +461,9 @@ async function speakElevenLabs(
 async function pcmToMp3(pcm: Uint8Array, sampleRate: number): Promise<Uint8Array> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
-  const encoder = new Mp3Encoder(1, sampleRate, 64);
+  // 32 kbps mono is ample for speech on a watch speaker and halves
+  // the bytes the watch link has to carry (was 64).
+  const encoder = new Mp3Encoder(1, sampleRate, 32);
   const chunks: Uint8Array[] = [];
   for (let i = 0; i < samples.length; i += 1152) {
     const data = encoder.encodeBuffer(samples.subarray(i, i + 1152));
@@ -543,7 +546,12 @@ export async function wristSpeak(
   if (!providers.elevenlabs && !providers.gemini) {
     return { ok: false, status: 200, error: "voice_not_connected", message: "Live voice isn't available yet — that's on us, not your watch." };
   }
-  const spoken = trimForSpeech(text);
+  // A wrist reply rides the watch link as base64 in ~3.5 KB chunks
+  // inside a 60-second request budget, so the spoken form is capped
+  // far below the phone's: ~600 characters is roughly forty seconds
+  // of speech, a reply a watch should carry. The full text always
+  // travels separately as text.
+  const spoken = trimForSpeech(text, 600);
   if (!spoken) return { ok: false, status: 400, error: "text_required", message: "There is nothing to say." };
   if (providers.elevenlabs) {
     const r = await speakElevenLabs(accountId, photon, spoken);
@@ -942,26 +950,47 @@ export async function handleWristApi(req: Request, path: string): Promise<Respon
     return json({ ok: true, memos: listWristMemos(gate.accountId, Number.isFinite(limit) ? limit : 20) });
   }
 
-  // POST /api/wrist/memo — multipart recording in, transcribed memo
-  // stored on the account (and surfaced in the phone app's feed).
+  // POST /api/wrist/memo — recording in, transcribed memo stored on
+  // the account (and surfaced in the phone app's feed). Multipart or
+  // JSON ({ accountId, photon, audioBase64 }) — same dual shape as
+  // /api/wrist/ask, for the same reason (see server.ts).
   if (path === "/api/wrist/memo" && method === "POST") {
-    let form: FormData;
-    try {
-      form = await req.formData();
-    } catch {
-      return bad("multipart audio required", 400);
+    let accountId = "";
+    let photon = "Prism";
+    let raw: Uint8Array | null = null;
+    if ((req.headers.get("content-type") || "").includes("application/json")) {
+      const body = await readBody(req);
+      accountId = String(body.accountId || "").trim();
+      photon = String(body.photon || "Prism");
+      const b64 = typeof body.audioBase64 === "string" ? body.audioBase64 : "";
+      if (b64) {
+        try {
+          raw = new Uint8Array(Buffer.from(b64, "base64"));
+        } catch {
+          raw = null;
+        }
+      }
+    } else {
+      let form: FormData;
+      try {
+        form = await req.formData();
+      } catch {
+        return bad("multipart audio required", 400);
+      }
+      accountId = String(form.get("accountId") || "").trim();
+      photon = String(form.get("photon") || "Prism");
+      const file = form.get("file") ?? form.get("audio");
+      if (file && typeof file !== "string") {
+        raw = new Uint8Array(await file.arrayBuffer());
+      }
     }
-    const accountId = String(form.get("accountId") || "").trim();
     if (!isValidAccountId(accountId)) return bad("accountId required", 400);
-    const photon = String(form.get("photon") || "Prism");
     const gate = wristVoiceGate(accountId, photon);
     if (gate.error) return gate.error;
-    const file = form.get("file") ?? form.get("audio");
-    if (!file || typeof file === "string") return bad("audio file required (field \"file\")", 400);
-    if (file.size === 0) return bad("audio file is empty", 400);
-    if (file.size > 10 * 1024 * 1024) return bad("audio too large", 400);
+    if (!raw) return bad("audio recording required", 400);
+    if (raw.length === 0) return bad("audio file is empty", 400);
+    if (raw.length > 10 * 1024 * 1024) return bad("audio too large", 400);
     if (!speechConfigured()) return notConnected();
-    const raw = new Uint8Array(await file.arrayBuffer());
     const t = await wristTranscribe(raw);
     if (!t.ok) return json({ ok: false, error: t.error, message: t.message }, t.status === 200 ? 200 : t.status);
     if (!t.text) return json({ ok: false, error: "empty_transcript", message: "I couldn't make out any words in that one. Try again a little closer to the watch." });

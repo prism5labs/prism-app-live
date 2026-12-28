@@ -661,6 +661,13 @@
 // duplicates Calendra's, Keystone's is no longer circular, and
 // Prism's intro opens in the house register. Client ?v= advances
 // to 143 with the shell.
+// v145 (Dec 27, 2026): server-only change — the wrist line's audio
+// routes (ask, memo) accept the JSON shape the watch's phone
+// service sends ({ accountId, photon, audioBase64 }) alongside
+// multipart, ask can defer its spoken reply to /api/wrist/say, and
+// every refusal on those paths carries a `message` a small client
+// can show; wrist speech is capped shorter and encoded lighter.
+// No client change; the bump is the house rule for every build.
 // v144 (Dec 27, 2026): Finding 1 of the first-minute audit closed —
 // the 14-day free trial, the standing public promise, surfaces in
 // the app at every first-minute decision point: a line on the
@@ -672,7 +679,7 @@
 // the marketed trial actually begins (no card, no charge, no
 // auto-renew; it stops on day 14 unless you say go). Client ?v=
 // advances to 144 with the shell.
-const CACHE = "prism5-v144";
+const CACHE = "prism5-v145";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

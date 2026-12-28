@@ -375,3 +375,74 @@ describe("wrist HTTP: pairing handshake", () => {
     expect(r.body.error).toBe("unknown_code");
   });
 });
+
+// The Dec 27, 2026 field failure: TALK recorded, sent, and the watch
+// showed a bare "did not answer" — the refusals on the audio paths
+// carried their words in `error` only, and the phone service's
+// hand-built multipart body never arrived as built. These tests pin
+// the two halves of the fix: every refusal carries a `message`, and
+// ask/memo accept the JSON shape ({ accountId, photon, audioBase64 })
+// the phone service actually sends. This server runs with no speech
+// keys, so a well-formed JSON upload from a fully gated owner stops
+// at voice_not_connected — the last gate before transcription.
+describe("wrist HTTP: ask/memo JSON shape and refusal messages", () => {
+  const OWNER = "testacct-wristowner1";
+  const AUDIO_B64 = Buffer.from([1, 2, 3, 4]).toString("base64");
+
+  test("the owner account is seeded with Upkeep for the voice gate", async () => {
+    const { Database } = await import("bun:sqlite");
+    const seed = new Database(join(dataDir, "app.db"));
+    const now = new Date().toISOString();
+    seed
+      .query(
+        `INSERT OR IGNORE INTO accounts (id, created_at, upkeep, upkeep_since, free_code, meter_used, meter_month) VALUES (?, ?, 1, ?, 0, 0, ?)`,
+      )
+      .run(OWNER, now, now, now.slice(0, 7));
+    seed.query(`UPDATE accounts SET upkeep = 1 WHERE id = ?`).run(OWNER);
+    seed.close();
+    expect(true).toBe(true);
+  });
+
+  test("refusals carry a message a small client can show", async () => {
+    const bears = await call("GET", "/api/wrist/bears");
+    expect(bears.status).toBe(400);
+    expect(typeof bears.body.message).toBe("string");
+    expect(bears.body.message.length).toBeGreaterThan(0);
+    const ask = await call("POST", "/api/wrist/ask", {});
+    expect(ask.status).toBe(400);
+    expect(ask.body.message).toBe(ask.body.error);
+  });
+
+  test("JSON ask refuses a stranger at the ownership gate, with words", async () => {
+    const r = await call("POST", "/api/wrist/ask", { accountId: STRANGER, audioBase64: AUDIO_B64 });
+    expect(r.body.error).toBe("not_owned");
+    expect(typeof r.body.message).toBe("string");
+  });
+
+  test("JSON ask from the owner with no audio is refused plainly", async () => {
+    const r = await call("POST", "/api/wrist/ask", { accountId: OWNER, deferAudio: true });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe("audio recording required");
+    expect(r.body.message).toBe("audio recording required");
+  });
+
+  test("JSON ask with audio passes the gates to the speech check", async () => {
+    const r = await call("POST", "/api/wrist/ask", {
+      accountId: OWNER,
+      audioBase64: AUDIO_B64,
+      deferAudio: true,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.error).toBe("voice_not_connected");
+    expect(typeof r.body.message).toBe("string");
+  });
+
+  test("JSON memo follows the same shape", async () => {
+    const noAudio = await call("POST", "/api/wrist/memo", { accountId: OWNER });
+    expect(noAudio.status).toBe(400);
+    expect(noAudio.body.error).toBe("audio recording required");
+    const withAudio = await call("POST", "/api/wrist/memo", { accountId: OWNER, audioBase64: AUDIO_B64 });
+    expect(withAudio.body.error).toBe("voice_not_connected");
+    expect(typeof withAudio.body.message).toBe("string");
+  });
+});
