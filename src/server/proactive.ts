@@ -885,7 +885,7 @@ const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 let timer: ReturnType<typeof setInterval> | null = null;
 let lastCheckAt: string | null = null;
 let totalNewFound = 0;
-let lastCycleSummary: { checkedAt: string; accounts: number; newTotal: number } | null = null;
+let lastCycleSummary: { checkedAt: string; accounts: number; skipped: number; newTotal: number } | null = null;
 
 function schedulerAccountIds(): string[] {
   const rows = db
@@ -900,9 +900,49 @@ function schedulerAccountIds(): string[] {
   return rows.map((r) => r.account_id);
 }
 
+// The dormancy window for the scheduler skip (v141, smoothness
+// pass): an account with no push subscription — nothing can tap
+// its owner — and no app activity inside the window stops paying
+// for a full checks cycle every 5 minutes around the clock. "App
+// activity" is what the server itself records: the newest message
+// in any of the account's conversations, or the account's creation
+// when it has never chatted. The 5-minute interval itself is
+// unchanged, and any account with a subscription or recent
+// activity is checked exactly as before — including the owner's.
+// A skipped account rejoins on its own the moment it is active
+// again (its next message is activity), and a manual "Check now"
+// always runs a cycle regardless.
+const ACTIVITY_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+function cycleAccountIds(): { active: string[]; skipped: number } {
+  const cutoff = new Date(Date.now() - ACTIVITY_WINDOW_MS).toISOString();
+  const active: string[] = [];
+  let skipped = 0;
+  for (const accountId of schedulerAccountIds()) {
+    const sub = db
+      .query(`SELECT 1 AS x FROM push_subscriptions WHERE account_id = ? LIMIT 1`)
+      .get(accountId) as { x: number } | null;
+    if (sub) {
+      active.push(accountId);
+      continue;
+    }
+    const row = db
+      .query(
+        `SELECT MAX(ts) AS ts FROM (
+           SELECT created_at AS ts FROM messages WHERE account_id = ?
+           UNION ALL SELECT created_at AS ts FROM accounts WHERE id = ?
+         )`,
+      )
+      .get(accountId, accountId) as { ts: string | null } | null;
+    if (row?.ts && row.ts >= cutoff) active.push(accountId);
+    else skipped++;
+  }
+  return { active, skipped };
+}
+
 export async function runSchedulerCycle(): Promise<void> {
   const startedAt = new Date().toISOString();
-  const accounts = schedulerAccountIds();
+  const { active: accounts, skipped } = cycleAccountIds();
   let newTotal = 0;
   for (const accountId of accounts) {
     try {
@@ -920,8 +960,8 @@ export async function runSchedulerCycle(): Promise<void> {
   }
   lastCheckAt = startedAt;
   totalNewFound += newTotal;
-  lastCycleSummary = { checkedAt: startedAt, accounts: accounts.length, newTotal };
-  console.log(`proactive: cycle done at ${startedAt}, ${accounts.length} account(s), ${newTotal} new`);
+  lastCycleSummary = { checkedAt: startedAt, accounts: accounts.length, skipped, newTotal };
+  console.log(`proactive: cycle done at ${startedAt}, ${accounts.length} account(s) checked, ${skipped} dormant skipped, ${newTotal} new`);
 }
 
 export function startProactiveScheduler(): void {

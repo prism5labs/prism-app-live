@@ -619,7 +619,20 @@
 // open; the button press transition no longer animates filter;
 // and the stage figures hold will-change only while dragging or
 // travelling. Client ?v= advances to 140 with the shell.
-const CACHE = "prism5-v140";
+// v141 (Dec 27, 2026): the smoothness pass, third ship — server
+// and deploy weight. The proactive scheduler now skips accounts
+// with no push subscription and no app activity in 14 days (the
+// 5-minute interval and every active or subscribed account's
+// checks are unchanged; a manual Check now always runs). The
+// deploy sheds ~11.5 MB of unreferenced assets: public/heroes/
+// and public/chat-bg/ are deleted (recoverable from git and the
+// portrait source art), and the opening film and its stills move
+// out of public/ to the ads archive in the workspace, as they
+// were always kept for. The 512 install icons are WebP in the
+// manifest now (10.5 KB each, was 249 KB PNG apiece); the favicon
+// PNG is palette-quantised. Client ?v= advances to 141 with the
+// shell, and the icon URLs take ?v=141 with it.
+const CACHE = "prism5-v141";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
@@ -724,14 +737,16 @@ self.addEventListener("fetch", (event) => {
   // Images go to the asset cache (see ASSETS above): cache-first with
   // a background refresh, in the cache that survives shell bumps, so a
   // deploy never makes an install re-download its portraits.
+  // (The /heroes/ and /chat-bg/ prefixes left this list at v141
+  // with the directories themselves: nothing has referenced either
+  // since the paintings replaced the cutouts at v133 and the chat
+  // backgrounds stopped riding along, so the routes were dead.)
   if (
     url.pathname.startsWith("/supernovas/") ||
     url.pathname.startsWith("/novas/") ||
     url.pathname.startsWith("/fonts/") ||
     url.pathname.startsWith("/brand/") ||
-    url.pathname.startsWith("/chat-bg/") ||
     url.pathname.startsWith("/rooms/") ||
-    url.pathname.startsWith("/heroes/") ||
     url.pathname.startsWith("/icons/")
   ) {
     event.respondWith(

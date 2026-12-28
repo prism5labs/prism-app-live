@@ -1431,7 +1431,7 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // (0, 0, 1); every portrait now takes exactly her presentation,
   // with no direction vars at all, and the is-portrait rules in the
   // stylesheet state the identity transform outright.
-  // The portrait URLs carry the shell version (?v=140): images are
+  // The portrait URLs carry the shell version (?v=141): images are
   // served with a month-long HTTP cache and the service worker's
   // asset cache survives shell bumps, so an unversioned swap never
   // reached installed phones — the retired pulp portrait kept
@@ -1453,9 +1453,9 @@ function figureHtml(name: string, isAtom: boolean, cls: string, lazy = false, de
   // portrait, not three. The full painting remains the fallback
   // if a derivative is ever missing (data-full + the shared
   // __photonImgErr chain the list portraits use).
-  const full = `/${kind}/${enc}.webp?v=140`;
-  const stageSrc = `/${kind}/stage/${enc}.webp?v=140`;
-  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=140`;
+  const full = `/${kind}/${enc}.webp?v=141`;
+  const stageSrc = `/${kind}/stage/${enc}.webp?v=141`;
+  const thumbSrc = `/${kind}/thumbs/${enc}.webp?v=141`;
   const src = cls === "arch-figure" ? thumbSrc : deferStage ? thumbSrc : stageSrc;
   const stageAttr = deferStage && cls !== "arch-figure" ? ` data-stage-src="${stageSrc}"` : "";
   return `<img class="${cls}${fig === "Prism" ? " is-prism" : " is-portrait"}" src="${src}"${stageAttr} data-full="${full}" onerror="window.__photonImgErr(this,'${fig}')" alt="" ${lazy ? 'loading="lazy" ' : ""}decoding="async" draggable="false">`;
