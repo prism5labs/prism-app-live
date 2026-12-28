@@ -661,6 +661,22 @@
 // duplicates Calendra's, Keystone's is no longer circular, and
 // Prism's intro opens in the house register. Client ?v= advances
 // to 143 with the shell.
+// v146 (Dec 27, 2026): server-only change — the wrist voice legs
+// stop dying on a single free-tier Gemini refusal. Production
+// holds no ElevenLabs key, so wrist speech rides the free Gemini
+// key alone, and that tier answers the primary models
+// intermittently (429 RESOURCE_EXHAUSTED on the speech-to-text
+// model inside a minute of identical successes; minute-long
+// stalls elsewhere). Transcribe and speak each now fall back
+// once to a second Gemini model on a different quota bucket
+// (speech-to-text: gemini-3.1-flash-lite; speech:
+// gemini-3.1-flash-tts-preview — both verified live against the
+// wrist fixture clip before shipping), the primary calls carry a
+// short 30 s timeout so a stall becomes a quick fallback instead
+// of the watch's whole wait, and every provider refusal is logged
+// with its status and message so the next failure is diagnosable
+// from the log alone. No client change; the bump is the house
+// rule for every build.
 // v145 (Dec 27, 2026): server-only change — the wrist line's audio
 // routes (ask, memo) accept the JSON shape the watch's phone
 // service sends ({ accountId, photon, audioBase64 }) alongside
@@ -679,7 +695,7 @@
 // the marketed trial actually begins (no card, no charge, no
 // auto-renew; it stops on day 14 unless you say go). Client ?v=
 // advances to 144 with the shell.
-const CACHE = "prism5-v145";
+const CACHE = "prism5-v146";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

@@ -296,6 +296,44 @@ const geminiSttModel = () => process.env.WRIST_STT_MODEL || "gemini-3-flash-prev
 const geminiTtsModel = () => process.env.WRIST_TTS_MODEL || "gemini-2.5-flash-preview-tts";
 const geminiTtsVoice = () => process.env.WRIST_TTS_VOICE || "Kore";
 
+// Fallback models (Dec 27, 2026 field failure): production voice
+// rides the free-tier Gemini key alone (no ElevenLabs key is set),
+// and that tier answers the primary models intermittently — 429
+// RESOURCE_EXHAUSTED on gemini-3-flash-preview inside a minute of
+// identical successful calls, and stalls of a minute-plus on
+// sibling models. One refusal used to kill the whole ask. Each leg
+// now falls back ONCE to a second model on a different quota bucket
+// (both verified live against the fixture clip and a spoken line:
+// gemini-3.1-flash-lite transcribed exactly in ~1.4 s while the
+// primary was 429ing; gemini-3.1-flash-tts-preview answered with
+// the same L16/24 kHz PCM the MP3 encoder already takes), and the
+// primary's timeout is short, so a stall becomes a quick fallback
+// instead of the watch's whole wait. The fallback's timeout is the
+// longer one: it is the last attempt, so it gets the fuller budget.
+const geminiSttFallbackModel = () =>
+  process.env.WRIST_STT_FALLBACK_MODEL || "gemini-3.1-flash-lite";
+const geminiTtsFallbackModel = () =>
+  process.env.WRIST_TTS_FALLBACK_MODEL || "gemini-3.1-flash-tts-preview";
+const STT_PRIMARY_TIMEOUT_MS = 30000;
+const STT_FALLBACK_TIMEOUT_MS = 45000;
+const TTS_PRIMARY_TIMEOUT_MS = 30000;
+const TTS_FALLBACK_TIMEOUT_MS = 45000;
+
+// The one-line gist of a provider error body, for the server log:
+// the next field failure must be diagnosable from the log alone
+// (before this, a Gemini refusal's status and body were discarded
+// and the log held nothing at all).
+function providerErrorGist(bodyText: string): string {
+  try {
+    const data: any = JSON.parse(bodyText);
+    const msg = data?.error?.message;
+    if (typeof msg === "string" && msg) return msg.slice(0, 200);
+  } catch {
+    // Not JSON: fall through to the raw slice.
+  }
+  return bodyText.slice(0, 200);
+}
+
 export function speechProviders(): { elevenlabs: boolean; gemini: boolean } {
   return {
     elevenlabs: config.elevenLabsApiKey.trim().length > 0,
@@ -345,9 +383,13 @@ async function transcribeElevenLabs(ogg: Uint8Array): Promise<TranscribeResult> 
   return { ok: true, text, provider: "elevenlabs" };
 }
 
-async function transcribeGemini(ogg: Uint8Array): Promise<TranscribeResult> {
+async function transcribeGeminiModel(
+  ogg: Uint8Array,
+  model: string,
+  timeoutMs: number,
+): Promise<TranscribeResult> {
   const base = config.geminiBaseUrl.replace(/\/$/, "");
-  const url = `${base}/v1beta/models/${encodeURIComponent(geminiSttModel())}:generateContent`;
+  const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const body = {
     contents: [
       {
@@ -365,14 +407,17 @@ async function transcribeGemini(ogg: Uint8Array): Promise<TranscribeResult> {
       method: "POST",
       headers: { "x-goog-api-key": config.geminiApiKey, "content-type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    console.error("wrist transcribe: Gemini request failed:", e);
+    console.error(`wrist transcribe: Gemini (${model}) request failed:`, e);
     return { ok: false, status: 502, error: "voice_unreachable", message: "I couldn't reach the voice service just now. Try again in a moment." };
   }
   if (!res.ok) {
-    await res.text().catch(() => "");
+    const bodyText = await res.text().catch(() => "");
+    console.error(
+      `wrist transcribe: Gemini (${model}) answered ${res.status}: ${providerErrorGist(bodyText)}`,
+    );
     return { ok: false, status: 502, error: "voice_provider_error", message: "The voice service didn't answer properly just now. Try again in a moment." };
   }
   const data: any = await res.json().catch(() => ({}));
@@ -381,6 +426,21 @@ async function transcribeGemini(ogg: Uint8Array): Promise<TranscribeResult> {
     ? parts.filter((p: any) => typeof p?.text === "string").map((p: any) => p.text).join("").trim()
     : "";
   return { ok: true, text, provider: "gemini" };
+}
+
+// One Gemini transcription with the model fallback described at the
+// model getters above: any failure of the primary model — refusal,
+// quota, or a stall cut by its shorter timeout — earns exactly one
+// attempt on the fallback model before the failure is reported.
+async function transcribeGemini(ogg: Uint8Array): Promise<TranscribeResult> {
+  const primary = await transcribeGeminiModel(ogg, geminiSttModel(), STT_PRIMARY_TIMEOUT_MS);
+  if (primary.ok) return primary;
+  const fallbackModel = geminiSttFallbackModel();
+  if (fallbackModel === geminiSttModel()) return primary;
+  console.error(
+    `wrist transcribe: Gemini primary (${geminiSttModel()}) failed (${primary.error}), falling back to ${fallbackModel}`,
+  );
+  return transcribeGeminiModel(ogg, fallbackModel, STT_FALLBACK_TIMEOUT_MS);
 }
 
 // Transcribe one uploaded recording (raw bytes as the watch sent
@@ -481,9 +541,13 @@ async function pcmToMp3(pcm: Uint8Array, sampleRate: number): Promise<Uint8Array
   return out;
 }
 
-async function speakGemini(text: string): Promise<SpeakResult> {
+async function speakGeminiModel(
+  text: string,
+  model: string,
+  timeoutMs: number,
+): Promise<SpeakResult> {
   const base = config.geminiBaseUrl.replace(/\/$/, "");
-  const url = `${base}/v1beta/models/${encodeURIComponent(geminiTtsModel())}:generateContent`;
+  const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const body = {
     contents: [{ parts: [{ text }] }],
     generationConfig: {
@@ -494,8 +558,12 @@ async function speakGemini(text: string): Promise<SpeakResult> {
     },
   };
   // The TTS model occasionally answers a 200 with text instead of
-  // audio; one retry settles that. A provider error status (quota
-  // included) is never retried — it is reported as it stands.
+  // audio; one retry on the same model settles that. A provider
+  // error status is not retried on the same model — the wrapper
+  // below moves to the fallback model instead (a different quota
+  // bucket), which is what the Dec 27, 2026 field failure needed:
+  // reporting a free-tier 429 as it stands left the watch silent
+  // while a sibling model was answering fine.
   for (let attempt = 0; attempt < 2; attempt++) {
     let res: Response;
     try {
@@ -503,15 +571,17 @@ async function speakGemini(text: string): Promise<SpeakResult> {
         method: "POST",
         headers: { "x-goog-api-key": config.geminiApiKey, "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e) {
-      console.error("wrist say: Gemini request failed:", e);
+      console.error(`wrist say: Gemini (${model}) request failed:`, e);
       return { ok: false, status: 502, error: "voice_unreachable", message: "I couldn't reach the voice service just now. Try again in a moment." };
     }
     if (!res.ok) {
-      console.error(`wrist say: Gemini answered ${res.status}`);
-      await res.text().catch(() => "");
+      const bodyText = await res.text().catch(() => "");
+      console.error(
+        `wrist say: Gemini (${model}) answered ${res.status}: ${providerErrorGist(bodyText)}`,
+      );
       return { ok: false, status: 502, error: "voice_provider_error", message: "The voice service didn't answer properly just now. Try again in a moment." };
     }
     const data: any = await res.json().catch(() => ({}));
@@ -524,6 +594,20 @@ async function speakGemini(text: string): Promise<SpeakResult> {
     return await finishGeminiSpeech(audioPart, text);
   }
   return { ok: false, status: 502, error: "voice_provider_error", message: "The voice service answered without any audio. Try again in a moment." };
+}
+
+// One Gemini spoken reply with the model fallback described at the
+// model getters above: any failure of the primary model earns
+// exactly one attempt on the fallback model.
+async function speakGemini(text: string): Promise<SpeakResult> {
+  const primary = await speakGeminiModel(text, geminiTtsModel(), TTS_PRIMARY_TIMEOUT_MS);
+  if (primary.ok) return primary;
+  const fallbackModel = geminiTtsFallbackModel();
+  if (fallbackModel === geminiTtsModel()) return primary;
+  console.error(
+    `wrist say: Gemini primary (${geminiTtsModel()}) failed (${primary.error}), falling back to ${fallbackModel}`,
+  );
+  return speakGeminiModel(text, fallbackModel, TTS_FALLBACK_TIMEOUT_MS);
 }
 
 async function finishGeminiSpeech(audioPart: any, text: string): Promise<SpeakResult> {

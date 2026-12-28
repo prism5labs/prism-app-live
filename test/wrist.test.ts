@@ -29,7 +29,10 @@ const {
   bindWristPairing,
   claimWristPairing,
   normalizePairCode,
+  wristTranscribe,
+  wristSpeak,
 } = await import("../src/server/wrist");
+const { config } = await import("../src/server/config");
 
 // Build a Zepp container: per packet, 4-byte big-endian length +
 // 4 flag bytes + the packet itself.
@@ -181,6 +184,149 @@ describe("wrist unit: speech trimming", () => {
     const trimmed = trimForSpeech(long, 200);
     expect(trimmed.length).toBeLessThanOrEqual(200);
     expect(trimmed.endsWith(".")).toBe(true);
+  });
+});
+
+describe("wrist unit: Gemini model fallback (Dec 27, 2026 field failure)", () => {
+  // Production voice rides the free-tier Gemini key alone, and that
+  // tier refuses the primary models intermittently (429 quota) or
+  // stalls. Each leg must fall back once to its second model before
+  // reporting failure. fetch is stubbed by model name in the URL.
+  const realFetch = globalThis.fetch;
+  const savedConfig = { gemini: config.geminiApiKey, eleven: config.elevenLabsApiKey };
+  const MODEL_ENV = ["WRIST_STT_MODEL", "WRIST_STT_FALLBACK_MODEL", "WRIST_TTS_MODEL", "WRIST_TTS_FALLBACK_MODEL"];
+  const savedEnv: Record<string, string | undefined> = {};
+  // A buffer that normalizeToOgg passes through untouched (OggS magic).
+  const oggClip = new Uint8Array([0x4f, 0x67, 0x67, 0x53, 1, 2, 3, 4]);
+  let calls: string[] = [];
+
+  const jsonRes = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const errRes = (status: number) =>
+    jsonRes(status, { error: { code: status, status: "ERR", message: "stubbed provider failure" } });
+  const sttOk = (text: string) =>
+    jsonRes(200, { candidates: [{ content: { parts: [{ text }] } }] });
+  const ttsOk = () => {
+    const pcm = new Int16Array(1152); // one silent frame of L16/24 kHz
+    return jsonRes(200, {
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: "audio/L16;rate=24000",
+                  data: Buffer.from(pcm.buffer).toString("base64"),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+  };
+
+  beforeAll(() => {
+    config.geminiApiKey = "test-key";
+    config.elevenLabsApiKey = "";
+    for (const k of MODEL_ENV) {
+      savedEnv[k] = process.env[k];
+      delete process.env[k];
+    }
+  });
+
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+    config.geminiApiKey = savedConfig.gemini;
+    config.elevenLabsApiKey = savedConfig.eleven;
+    for (const k of MODEL_ENV) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+  });
+
+  test("transcribe falls back when the primary model answers 429", async () => {
+    calls = [];
+    globalThis.fetch = (async (url: any) => {
+      const u = String(url);
+      calls.push(u);
+      if (u.includes("gemini-3-flash-preview")) return errRes(429);
+      if (u.includes("gemini-3.1-flash-lite")) return sttOk("the fallback heard that");
+      throw new Error(`unexpected URL ${u}`);
+    }) as any;
+    const r = await wristTranscribe(oggClip);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.text).toBe("the fallback heard that");
+    expect(calls.length).toBe(2);
+  });
+
+  test("transcribe falls back when the primary request throws (stall/abort)", async () => {
+    calls = [];
+    globalThis.fetch = (async (url: any) => {
+      const u = String(url);
+      calls.push(u);
+      if (u.includes("gemini-3-flash-preview")) throw new Error("The operation was aborted");
+      if (u.includes("gemini-3.1-flash-lite")) return sttOk("still heard");
+      throw new Error(`unexpected URL ${u}`);
+    }) as any;
+    const r = await wristTranscribe(oggClip);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.text).toBe("still heard");
+    expect(calls.length).toBe(2);
+  });
+
+  test("transcribe reports the failure when both models refuse", async () => {
+    globalThis.fetch = (async (url: any) => {
+      const u = String(url);
+      if (u.includes("gemini-3-flash-preview")) return errRes(429);
+      if (u.includes("gemini-3.1-flash-lite")) return errRes(503);
+      throw new Error(`unexpected URL ${u}`);
+    }) as any;
+    const r = await wristTranscribe(oggClip);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe("voice_provider_error");
+  });
+
+  test("transcribe does not touch the fallback when the primary answers", async () => {
+    calls = [];
+    globalThis.fetch = (async (url: any) => {
+      calls.push(String(url));
+      return sttOk("first try");
+    }) as any;
+    const r = await wristTranscribe(oggClip);
+    expect(r.ok).toBe(true);
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toContain("gemini-3-flash-preview");
+  });
+
+  test("speak falls back when the primary TTS model answers 503", async () => {
+    calls = [];
+    globalThis.fetch = (async (url: any) => {
+      const u = String(url);
+      calls.push(u);
+      if (u.includes("gemini-2.5-flash-preview-tts")) return errRes(503);
+      if (u.includes("gemini-3.1-flash-tts-preview")) return ttsOk();
+      throw new Error(`unexpected URL ${u}`);
+    }) as any;
+    const r = await wristSpeak("testacct-fallback00001", "Prism", "Good evening, sir.");
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.provider).toBe("gemini");
+      expect(r.mp3.length).toBeGreaterThan(0);
+    }
+    expect(calls.length).toBe(2);
+  });
+
+  test("speak reports the failure when both TTS models refuse", async () => {
+    globalThis.fetch = (async (url: any) => {
+      const u = String(url);
+      if (u.includes("gemini-2.5-flash-preview-tts")) return errRes(429);
+      if (u.includes("gemini-3.1-flash-tts-preview")) return errRes(429);
+      throw new Error(`unexpected URL ${u}`);
+    }) as any;
+    const r = await wristSpeak("testacct-fallback00001", "Prism", "Good evening, sir.");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe("voice_provider_error");
   });
 });
 
