@@ -183,6 +183,22 @@ describe("notifications feed over HTTP", () => {
     expect(feed.body.notifications.filter((n: any) => n.read_at === null)).toHaveLength(1);
   });
 
+  test("a reminder that has not come due is not stored", async () => {
+    const future = new Date(Date.now() + 60 * 60_000).toISOString();
+    const created = await call("POST", "/api/reminders", {
+      accountId: ACC,
+      text: "Not yet due",
+      remind_at: future,
+    });
+    expect(created.status).toBe(201);
+    const before = await getFeed();
+    const cycle = await checkNow();
+    expect(cycle.body.newTotal).toBe(0);
+    const after = await getFeed();
+    expect(after.body.notifications).toHaveLength(before.body.notifications.length);
+    expect(after.body.notifications.some((n: any) => n.title === "Not yet due")).toBe(false);
+  });
+
   test("the feed is account-scoped: another account sees nothing and can mark nothing", async () => {
     const feed = await getFeed(OTHER);
     expect(feed.body).toMatchObject({ ok: true, notifications: [], unread: 0 });
@@ -210,6 +226,13 @@ describe("notifications: source wiring", () => {
     const swSrc = readFileSync(join(root, "public/sw.js"), "utf8");
     expect(proactiveSrc).toContain("CREATE TABLE IF NOT EXISTS notifications");
     expect(proactiveSrc).toContain("export function recordNotifications");
+    // Decision-only storage (Neil's ruling, Dec 30, 2026): the feed
+    // stores only findings that need the owner, judged by the one
+    // structural signal the pipeline carries — a reminder that has
+    // come due — never every email or notice a check surfaces.
+    expect(proactiveSrc).toContain("export function isDecisionItem");
+    expect(proactiveSrc).toContain("items.filter(isDecisionItem)");
+    expect(proactiveSrc).toContain('item.channel === "reminder"');
     expect(proactiveSrc).toContain("export function listNotifications");
     expect(proactiveSrc).toContain('path === "/api/notifications"');
     expect(proactiveSrc).toContain('path === "/api/notifications/read"');
@@ -237,6 +260,6 @@ describe("notifications: source wiring", () => {
     expect(mainSrc).toContain("function phoneTapsCapable()");
     expect(mainSrc).toContain("Open this app in Chrome, or install it from Chrome");
     expect(mainSrc).not.toContain("This phone can't do phone taps.");
-    expect(swSrc).toContain('const CACHE = "prism5-v148"');
+    expect(swSrc).toContain('const CACHE = "prism5-v149"');
   });
 });

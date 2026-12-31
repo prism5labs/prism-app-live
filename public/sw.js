@@ -720,7 +720,19 @@
 // owner's own undated "call me back" note, which the unscoped
 // catch-up rules carried into every day. No client change; the
 // bump is the house rule for every build.
-const CACHE = "prism5-v148";
+// v149 (Dec 30, 2026): server-only change — the notifications feed
+// now stores only what needs the owner. A check cycle used to record
+// every finding it surfaced (each new email, text and calendar item
+// alongside due reminders), and the stored pile passed 80 rows in
+// the feed's first five days. Under Neil's Dec 30, 2026 ruling the
+// feed keeps due reminders — the one finding type that is pending
+// the owner's action by construction — and nothing else; mail, text
+// and calendar findings still mark seen, count, push the summary
+// tap and brief into the owner's thread exactly as before, they
+// just no longer accumulate in the feed. Rows already stored are
+// left alone; the rule applies from this build forward. No client
+// change; the bump is the house rule for every build.
+const CACHE = "prism5-v149";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

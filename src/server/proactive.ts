@@ -61,15 +61,17 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (account_id, endpoint)
 );
--- The in-app notifications feed (Dec 22, 2026): one row per finding a
--- check cycle surfaces — a Gmail, text or calendar item, or a reminder
--- that came due — kept with its read state so the owner's Notifications
--- screen can list what the checks found and what is still unread, long
--- after the phone tap and the thread briefing have scrolled past.
--- Findings are recorded once, when the cycle first surfaces them (the
--- same seen_state diff that gates the push), so a restart or a later
--- cycle never writes a finding twice. New replies in conversations are
--- NOT rows here: they already carry their own unread markers
+-- The in-app notifications feed (Dec 22, 2026; decision-only since
+-- Dec 30, 2026): one row per finding that needs the owner — under
+-- Neil's Dec 30, 2026 ruling, a due reminder and nothing else (see
+-- isDecisionItem below for what counts and why). Rows are kept with
+-- their read state so the owner's Notifications screen can list what
+-- still needs them and what is still unread, long after the phone
+-- tap and the thread briefing have scrolled past. Findings are
+-- recorded once, when the cycle first surfaces them (the same
+-- seen_state diff that gates the push), so a restart or a later
+-- cycle never writes a finding twice. New replies in conversations
+-- are NOT rows here: they already carry their own unread markers
 -- (thread_reads in db.ts) and the client lists both side by side.
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -210,7 +212,7 @@ function dueReminders(accountId: string, nowIso: string): Reminder[] {
 }
 
 // --- Notifications feed ---
-// The stored half of the Notifications screen: what the checks found,
+// The stored half of the Notifications screen: what needs the owner,
 // newest first, with read state. The reply half (unseen Face messages)
 // lives in db.ts thread_reads and is listed by the client alongside.
 export type AppNotification = {
@@ -228,15 +230,39 @@ export type AppNotification = {
 // something the owner still needs brought to them.
 const NOTIFICATIONS_KEEP = 100;
 
+// --- What counts as needing the owner (Neil's ruling, Dec 30, 2026) ---
+// The feed stores ONLY items that need a decision from the owner —
+// not every new email or notice a check happens to see. (Storing
+// everything put 80+ rows in front of the owner in the feed's first
+// five days.) The pipeline has exactly one finding type that is
+// decision-needing by construction: a reminder that has come due.
+// The owner set it (or their Photon did, at their direction), it
+// stays done = 0 until the owner acts on it, and this module already
+// tracks that pending state — the signal is structural, not a guess
+// about content. Every other finding type arrives unclassified: the
+// Gmail, text and calendar checks return a subject/summary and a
+// snippet, with no needs-a-reply, priority or category signal
+// anywhere in the codebase to separate a decision from a notice, so
+// no honest rule can store some of them and not others. Rather than
+// invent a keyword classifier, the feed stores due reminders and
+// nothing else. Non-decision findings are not lost: the same cycle
+// still marks them seen, counts them, sends the summary push and
+// briefs them into the owner's Photon thread — they simply do not
+// pile up in the stored feed.
+export function isDecisionItem(item: NewItem): boolean {
+  return item.channel === "reminder";
+}
+
 export function recordNotifications(accountId: string, items: NewItem[]): number {
-  if (!items.length) return 0;
+  const decisionItems = items.filter(isDecisionItem);
+  if (!decisionItems.length) return 0;
   const now = new Date().toISOString();
   const insert = db.query(
     `INSERT INTO notifications (account_id, kind, channel, title, body, created_at, read_at)
      VALUES (?, ?, ?, ?, ?, ?, NULL)`,
   );
   let written = 0;
-  for (const item of items) {
+  for (const item of decisionItems) {
     insert.run(
       accountId,
       item.channel === "reminder" ? "reminder" : "activity",
@@ -847,11 +873,15 @@ export async function runCheckCycle(accountId: string): Promise<CheckResult> {
   // turned up, only to the owner's own subscribed devices.
   let push: CheckResult["push"] = null;
   if (newTotal > 0) {
-    // The same findings, kept in the notifications feed so the owner's
-    // Notifications screen can list them (and what is still unread)
-    // after the tap and the briefing have scrolled past. Recorded
-    // here, where the cycle's seen_state diff has already made each
-    // item new exactly once, so nothing is ever recorded twice.
+    // The decision-needing findings, kept in the notifications feed
+    // so the owner's Notifications screen can list them (and what is
+    // still unread) after the tap and the briefing have scrolled
+    // past: recordNotifications stores only what needs the owner
+    // (Dec 30, 2026 ruling — see isDecisionItem); the rest of the
+    // findings ride the push and the thread briefing below without
+    // accumulating in the feed. Recorded here, where the cycle's
+    // seen_state diff has already made each item new exactly once,
+    // so nothing is ever recorded twice.
     recordNotifications(accountId, [
       ...gmail.newItems,
       ...texts.newItems,
