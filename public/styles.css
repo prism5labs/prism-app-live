@@ -3141,11 +3141,18 @@ body.is-stage .view { padding: 0 0 calc(88px + env(safe-area-inset-bottom)); max
   background: var(--v9-red); color: #fff; font-family: "Libre Franklin", sans-serif;
   font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;
 }
+/* v151: the talk button carries its word beside the arrow — a bare
+   arrow made a first-time user guess that it starts the meeting.
+   The pill keeps the 52px height and its slot at the label bar's
+   right end; only the width grows to fit the word. */
 .stage-talk {
-  width: 52px; height: 52px; border: 0; border-radius: 50%; background: var(--v9-teal);
-  color: #fff; font-size: 22px; cursor: pointer; box-shadow: 0 8px 20px rgb(13 75 85 / .22);
+  height: 52px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--v9-teal);
+  color: #fff; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  box-shadow: 0 8px 20px rgb(13 75 85 / .22);
   transition: transform .35s var(--v9-spring);
 }
+.stage-talk-arrow { font-size: 22px; line-height: 1; }
 .stage-talk:active { transform: scale(.94); }
 .stage-below { max-width: 720px; margin: 0 auto; padding: 8px 24px 24px; }
 @media (max-height: 700px) {

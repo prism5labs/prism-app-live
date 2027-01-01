@@ -738,7 +738,7 @@
 // due; the section now says so (the unconfigured case also keeps the
 // true half of the old line: the rest of a check's findings are
 // briefed into the owner's conversations). No behaviour change.
-const CACHE = "prism5-v150";
+const CACHE = "prism5-v151";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

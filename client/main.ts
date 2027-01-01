@@ -1572,7 +1572,7 @@ function setupStage(): void {
     const rec: any = f.isAtom ? ATOMS.find((x) => x.name === f.name) : PHOTONS.find((x) => x.name === f.name);
     const unread = f.direct ? unreadForName(f.name) : 0;
     labelText.innerHTML = `<h1>${esc(stageLabelOf(f))}${unread ? `<span class="stage-unread" role="img" aria-label="${unread} unread ${unread === 1 ? "message" : "messages"}">${unread > 99 ? "99+" : unread}</span>` : ""}</h1><p>${f.direct && isPinnedFace(f.name) ? "Pinned · " : ""}${esc(rec?.tagline || "")}</p>`;
-    (stage!.querySelector(".stage-talk") as HTMLElement).outerHTML = `<button type="button" class="stage-talk" ${stageAction(f)} aria-label="${f.direct ? "Talk to" : "Meet"} ${esc(stageLabelOf(f))}"><span aria-hidden="true">→</span></button>`;
+    (stage!.querySelector(".stage-talk") as HTMLElement).outerHTML = `<button type="button" class="stage-talk" ${stageAction(f)} aria-label="${f.direct ? "Talk to" : "Meet"} ${esc(stageLabelOf(f))}"><span class="stage-talk-word">${f.direct ? "Talk" : "Meet"}</span><span class="stage-talk-arrow" aria-hidden="true">→</span></button>`;
   }
   function go(next: number, dir = 0): void {
     const n = stageFaces.length;
@@ -1881,7 +1881,7 @@ function renderChatFront(): string {
         <img class="stage-mark" src="/icons/icon-192.png" alt="Prism 5 Labs">
         <div class="stage-top-actions"><button type="button" class="stage-text-btn" data-action="faces-all">All Faces</button>${moreBtn}</div>
       </header>
-      <div class="stage-label"><div class="stage-label-text"></div><button type="button" class="stage-talk" aria-label="Talk"><span aria-hidden="true">→</span></button></div>
+      <div class="stage-label"><div class="stage-label-text"></div><button type="button" class="stage-talk" aria-label="Talk"><span class="stage-talk-word">Talk</span><span class="stage-talk-arrow" aria-hidden="true">→</span></button></div>
     </div>
     <div class="stage-below">
       ${more}
