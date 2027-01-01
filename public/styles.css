@@ -3154,6 +3154,17 @@ body.is-stage .view { padding: 0 0 calc(88px + env(safe-area-inset-bottom)); max
 }
 .stage-talk-arrow { font-size: 22px; line-height: 1; }
 .stage-talk:active { transform: scale(.94); }
+/* v152: starter chips — the talk button's pill language, quieter:
+   paper, a hairline, teal words. They sit above the composer on an
+   empty thread only, and are gone once the conversation has begun. */
+.starter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.starter-chip {
+  padding: 9px 15px; border: 1px solid var(--v9-line); border-radius: 999px;
+  background: var(--v9-paper); color: var(--v9-teal); font: inherit;
+  font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: transform .35s var(--v9-spring);
+}
+.starter-chip:active { transform: scale(.96); }
 .stage-below { max-width: 720px; margin: 0 auto; padding: 8px 24px 24px; }
 @media (max-height: 700px) {
   .stage-figure { height: 56%; }

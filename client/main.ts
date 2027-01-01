@@ -552,6 +552,17 @@ applyReadability();
 
 
 const SEND_SVG = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20V6M6 11l6-6 6 6" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Starter chips (v152, first-minute audit): a fresh thread was a
+// blank stage — the intro and nothing to ask. A few example asks now
+// sit above the composer while the thread is empty; tapping one
+// sends it, exactly as if it had been typed. The first message in
+// the thread retires them.
+const STARTER_PROMPTS = [
+  "What's on my plate today?",
+  "What did I miss while I was away?",
+  "Help me draft a message",
+  "Help me plan my week",
+];
 
 const NAV_ICONS: Record<Tab, string> = {
   chat: `<svg viewBox="0 0 24 24" fill="none"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
@@ -2035,6 +2046,7 @@ function renderChatThread(): string {
     <div class="messages" id="messages">${msgs}</div>
     <div class="composer-dock">
       <div id="chat-error" class="chat-error" hidden></div>
+      ${threadMessages.length === 0 ? `<div class="starter-chips" role="group" aria-label="Ideas to start with">${STARTER_PROMPTS.map((s) => `<button type="button" class="starter-chip" data-action="starter-chip" data-prompt="${esc(s)}">${esc(s)}</button>`).join("")}</div>` : ""}
       ${editingMessageId !== null ? `<div class="edit-bar"><span>Editing your message</span><button type="button" class="edit-cancel" data-action="cancel-edit-message">Cancel</button></div>` : ""}
       <form id="chat-form" class="composer">
         <input id="chat-input" type="text" placeholder="${editingMessageId !== null ? "Fix your message…" : `Message ${esc(face)}…`}" autocomplete="off" aria-label="Message">
@@ -5214,6 +5226,12 @@ document.addEventListener("click", async (e) => {
       }
       render();
     }
+  } else if (action === "starter-chip") {
+    // A starter chip sends its prompt down the same path as a typed
+    // message; the chips render only on an empty thread, and the
+    // message they send is the thread's first, so they retire.
+    const prompt = t.dataset.prompt || "";
+    if (prompt) sendChat(prompt);
   } else if (action === "pin-face") {
     const name = t.dataset.photon || "";
     if (name) {

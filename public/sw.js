@@ -738,7 +738,12 @@
 // due; the section now says so (the unconfigured case also keeps the
 // true half of the old line: the rest of a check's findings are
 // briefed into the owner's conversations). No behaviour change.
-const CACHE = "prism5-v151";
+// v152 (Jan 1, 2027): starter chips — an empty thread now offers a
+// few example asks above the composer (first-minute audit), in the
+// talk button's pill language; tapping one sends it down the typed
+// message path. The chips render only while the thread is empty and
+// retire with its first message. No other behaviour change.
+const CACHE = "prism5-v152";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
