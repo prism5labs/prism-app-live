@@ -732,7 +732,13 @@
 // just no longer accumulate in the feed. Rows already stored are
 // left alone; the rule applies from this build forward. No client
 // change; the bump is the house rule for every build.
-const CACHE = "prism5-v149";
+// v150 (Jan 1, 2027): client copy only — the Notifications screen's
+// Phone taps section no longer says everything a check finds lands
+// in the feed. Since v149 the feed holds reminders that have come
+// due; the section now says so (the unconfigured case also keeps the
+// true half of the old line: the rest of a check's findings are
+// briefed into the owner's conversations). No behaviour change.
+const CACHE = "prism5-v150";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download

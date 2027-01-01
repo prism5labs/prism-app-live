@@ -3732,13 +3732,13 @@ function renderNotifications(): string {
   let tapsHtml = "";
   if (pushData) {
     if (!pushData.configured) {
-      tapsHtml = `<h3>Phone taps</h3><p class="fine">Phone taps aren't available yet — everything a check finds still lands here and in your conversations.</p>`;
+      tapsHtml = `<h3>Phone taps</h3><p class="fine">Phone taps aren't available yet — reminders that come due still land here, and the rest of what a check finds is briefed into your conversations.</p>`;
     } else if (pushData.subscribed) {
       tapsHtml = `<h3>Phone taps</h3><p><span class="owned-badge">Phone taps on</span> This device gets a tap when a check finds something new.</p>`;
     } else if (!phoneTapsCapable()) {
-      tapsHtml = `<h3>Phone taps</h3><p class="fine">Phone taps need a real browser, and this viewer isn't one — an in-app browser can't take them. Open this app in Chrome, or install it from Chrome, and turn phone taps on there. Everything a check finds still lands here.</p>`;
+      tapsHtml = `<h3>Phone taps</h3><p class="fine">Phone taps need a real browser, and this viewer isn't one — an in-app browser can't take them. Open this app in Chrome, or install it from Chrome, and turn phone taps on there. Reminders that come due still land here.</p>`;
     } else if (typeof Notification !== "undefined" && Notification.permission === "denied") {
-      tapsHtml = `<h3>Phone taps</h3><p class="fine">Notifications are turned off for this app in this device's settings, so no tap can reach it — everything a check finds still lands here.</p>`;
+      tapsHtml = `<h3>Phone taps</h3><p class="fine">Notifications are turned off for this app in this device's settings, so no tap can reach it — reminders that come due still land here.</p>`;
     } else {
       tapsHtml = `<h3>Phone taps</h3><p class="fine">Want a tap on this device the moment a check finds something new? Turning phone taps on asks your permission first — nothing is sent anywhere without it.</p><button class="btn primary" data-action="push-toggle">Turn phone taps on</button>`;
     }
