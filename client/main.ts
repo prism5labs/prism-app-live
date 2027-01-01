@@ -4147,6 +4147,7 @@ function accountCard(): string {
       <p class="fine">New here? Open Faces and tap any portrait to meet the helpers — no account needed to look around.</p>
       <div class="row"><button class="btn primary" data-action="signin">Sign in with Google</button></div>
       <p class="fine">We see only your name and email — nothing else from your Google account is read or kept.</p>
+      <p class="fine"><a href="https://prism5labs.com/privacy.html">Privacy policy</a></p>
     </div>`;
   }
   const prismStory = (state as any)?.backstories?.Prism;
@@ -4155,6 +4156,7 @@ function accountCard(): string {
     <p>Signed in as <b>${esc(auth.name || auth.email || "")}</b>${auth.email && auth.name ? ` (${esc(auth.email)})` : ""}.</p>
     <p class="fine">Account since ${esc(fmtDateOnly(auth.since || ""))} — your Supernovas, chats, and purchases follow this account to any device.</p>
     <div class="row"><button class="btn" data-action="signout">Sign out</button></div>
+    <p class="fine"><a href="https://prism5labs.com/privacy.html">Privacy policy</a></p>
   </div>
   ${prismStory ? `<div class="card">
     <h2>How Prism began</h2>

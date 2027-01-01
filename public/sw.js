@@ -751,7 +751,7 @@
 // routed to the You tab's sign-in card with the ask parked across
 // the sign-in trip, and the website's ?trial= deep link lands in the
 // same flow. The You tab's Account view carries the trial's card.
-const CACHE = "prism5-v153";
+const CACHE = "prism5-v154";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
