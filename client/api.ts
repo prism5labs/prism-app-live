@@ -102,6 +102,12 @@ export const api = {
   seed: () => req("/api/seed"),
   redeem: (code: string) =>
     req("/api/redeem", { method: "POST", body: JSON.stringify({ accountId: getAccountId(), code }) }),
+  // The 14-day free trial (Jan 1, 2027): one POST starts it on the
+  // signed-in account for the one named assistant. The server refuses
+  // a guest (signin_required) and a second trial (trial_used); the
+  // answer is the full state, trial field included, like redeem's.
+  startTrial: (photon: string) =>
+    req("/api/trial/start", { method: "POST", body: JSON.stringify({ accountId: getAccountId(), photon }) }),
   // Wrist Prism pairing (Dec 27, 2026): the watch shows a short code;
   // binding it here ties that code to this account, and the watch's
   // next claim picks the account id up by itself.

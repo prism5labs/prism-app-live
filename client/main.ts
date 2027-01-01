@@ -297,17 +297,19 @@ function displayTitleForName(name: string): string {
 // ownership rule is the server's own (ownsChatName in src/server.ts):
 // a Supernova chats on its own owned row or the free code; a Nova
 // chats on its own owned row, the Nova product (which opens every
-// Nova), or the free code. The client only mirrors that gate for
-// presentation — the server still refuses a chat it does not own.
+// Nova), or the free code — and since Jan 1, 2027, the one assistant
+// on a live free trial chats exactly as an owned one does, for
+// either roster. The client only mirrors that gate for presentation
+// — the server still refuses a chat it does not own.
 function chatableFaces(): { name: string; label: string; isAtom: boolean }[] {
   const faces: { name: string; label: string; isAtom: boolean }[] = [];
   const allOwned = state?.freeCode === true;
   for (const p of (state?.supernovas || []) as any[]) {
-    if (allOwned || p.owned) faces.push({ name: p.name, label: superLabel(p), isAtom: false });
+    if (allOwned || p.owned || trialActiveFor(p.name)) faces.push({ name: p.name, label: superLabel(p), isAtom: false });
   }
   const ownsEveryAtom = allOwned || (state?.ownedProducts || []).includes("nova");
   for (const a of ATOMS) {
-    if (ownsEveryAtom || (state?.ownedNovas || []).includes(a.name))
+    if (ownsEveryAtom || trialActiveFor(a.name) || (state?.ownedNovas || []).includes(a.name))
       faces.push({ name: a.name, label: novaLabel(a), isAtom: true });
   }
   return faces;
@@ -680,23 +682,170 @@ function productDescription(p: (typeof PRODUCTS)[number]): string {
 // Finding 1 of the first-minute audit. The marketed terms, kept
 // verbatim in substance: fourteen days, one real job, on your real
 // work — no card, no charge, no auto-renew, a reminder on day 11,
-// and it stops on day 14 unless you say go. The trial starts with
-// the trial form on the Labs site (it opens the visitor's email app
-// with the request written out), so every start button goes there.
-// Until this pass the word "trial" appeared nowhere in the app: a
-// stranger met a price first, and the promise never.
-const TRIAL_URL = "https://prism5labs.com/contact.html";
-function trialLinkHtml(text: string): string {
-  return `<a href="${TRIAL_URL}" target="_blank" rel="noopener">${esc(text)}</a>`;
+// and it stops on day 14 unless you say go. Until Dec 27 the word
+// "trial" appeared nowhere in the app: a stranger met a price first,
+// and the promise never. Until Jan 1, 2027 every start button left
+// the app for the trial form on the Labs site (which opened the
+// visitor's email app with the request written out, and behind which
+// no grant mechanism existed at all). The trial now starts HERE:
+// POST /api/trial/start on the signed-in account, one assistant, one
+// tap — see beginTrialStart. A start link carries the assistant's
+// name when the surface already knows it (a Face's own card), and no
+// name when it doesn't (the general trial lines), in which case the
+// chooser asks.
+function trialLinkHtml(text: string, name = ""): string {
+  return `<button type="button" class="trial-link" data-action="trial-start"${name ? ` data-photon="${esc(name)}"` : ""}>${esc(text)}</button>`;
 }
 function trialLineHtml(): string {
   return `<p class="fine"><b>Every assistant starts with a 14-day free trial</b> — fourteen days, one real job, on your real work. No card, no charge, no auto-renew; it stops on day 14 unless you say go. ${trialLinkHtml("Start your free trial")}</p>`;
 }
+
+// The trial's standing, from the state the server computes fresh on
+// every read (trialState in src/server/db.ts). `active` is the door:
+// while it stands, the trial assistant's card and thread treat it as
+// owned here exactly as the server's chat gate does.
+function trialOf(): any {
+  return (state as any)?.trial || null;
+}
+function trialActiveFor(name: string): boolean {
+  const tr = trialOf();
+  return !!tr && tr.started === true && tr.active === true && tr.photon === name;
+}
+// The day-14 line, Neil's approved wording (Jan 1, 2027) — the same
+// words the server answers a chat with once the trial has stopped.
+function trialExpiredLine(name: string): string {
+  return `Your 14 days are up — ${name} has stopped, and everything from your trial is still here. Keep ${name} from the Store whenever you're ready.`;
+}
+
+// A trial start asked for before sign-in is parked here, the same
+// pattern as the parked referral code: sign-in is a full-page trip to
+// Google and back, so the ask has to survive it. The park carries the
+// assistant's name when one was picked ("" when the ask was general)
+// and the hour it was made; boot takes it up once, when the account
+// is signed in, and only while it is fresh.
+const TRIAL_INTENT_KEY = "prism5.trialIntent";
+function parkTrialIntent(name: string): void {
+  try {
+    localStorage.setItem(TRIAL_INTENT_KEY, JSON.stringify({ name, at: Date.now() }));
+  } catch {
+    // Private mode: the ask lasts for this tap only.
+  }
+}
+function takeTrialIntent(): { name: string } | null {
+  try {
+    const raw = localStorage.getItem(TRIAL_INTENT_KEY);
+    if (!raw) return null;
+    localStorage.removeItem(TRIAL_INTENT_KEY);
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.at !== "number") return null;
+    if (Date.now() - parsed.at > 24 * 60 * 60 * 1000) return null;
+    return { name: typeof parsed.name === "string" ? parsed.name : "" };
+  } catch {
+    return null;
+  }
+}
+
+// Every trial start in the app comes through here: a start link, the
+// website's deep link (?trial=), or a parked intent taken up after
+// sign-in. Three cases, in order: a trial already on the account (go
+// to it, or say plainly that it has stopped); a guest (park the ask
+// and take them to the sign-in card in the You tab — the trial starts
+// on an account, not a browser); a signed-in visitor (start on the
+// named assistant at once, or open the chooser when none was named).
+async function beginTrialStart(name: string): Promise<void> {
+  const tr = trialOf();
+  if (tr && tr.started) {
+    if (tr.active && tr.photon) {
+      closeCard();
+      tab = "chat";
+      if (PHOTONS.some((x) => x.name === tr.photon)) openPhoton(tr.photon);
+      else openThread(tr.photon);
+    } else if (tr.photon) {
+      toast(trialExpiredLine(tr.photon), "err");
+    }
+    return;
+  }
+  if (!(state as any)?.auth?.signedIn) {
+    parkTrialIntent(name);
+    tab = "you";
+    youView = "account";
+    connectionView = "";
+    render();
+    window.scrollTo(0, 0);
+    toast("Sign in with Google to start your free trial — it follows you to any device.");
+    return;
+  }
+  if (name) await doStartTrial(name);
+  else openTrialChooser();
+}
+
+// The chooser: every assistant, one tap each. Shown only when a start
+// was asked for without naming an assistant — a Face's own card names
+// its Face and never lands here.
+function openTrialChooser(opener: HTMLElement | null = null): void {
+  const photonRows = PHOTONS.map(
+    (p) => `<button class="plain-row" data-action="trial-pick" data-photon="${esc(p.name)}"><span><b>${esc(superLabel(p))}</b><small>${esc(p.tagline)}</small></span><span aria-hidden="true">›</span></button>`,
+  ).join("");
+  const atomRows = ATOMS.map(
+    (a) => `<button class="plain-row" data-action="trial-pick" data-photon="${esc(a.name)}"><span><b>${esc(novaLabel(a))}</b><small>${esc(a.tagline)}</small></span><span aria-hidden="true">›</span></button>`,
+  ).join("");
+  openCard(
+    cardShell(
+      "Start your 14-day free trial",
+      `<h2 class="card-title">Start your 14-day free trial</h2>
+    <p>Fourteen days, one real job, on your real work. No card, no charge, no auto-renew — and a reminder on day 11. It stops on day 14 unless you say go.</p>
+    <p class="fine">One trial per person, on one assistant. Pick the one you want to try:</p>
+    <h3 class="section-title">Supernovas — for a business</h3>
+    <div class="plain-list">${photonRows}</div>
+    <h3 class="section-title">Novas — for your own day</h3>
+    <div class="plain-list">${atomRows}</div>`,
+    ),
+    opener,
+  );
+}
+
+// The one tap itself: the server starts the trial and answers with
+// the fresh state; the client then walks straight into the trial
+// assistant's thread, the way an owned Face's card does.
+async function doStartTrial(name: string): Promise<void> {
+  const r: any = await api.startTrial(name);
+  if (r && r.ok) {
+    await refreshState();
+    closeCard();
+    toast(r.message || `Your 14-day free trial of ${name} has started.`);
+    tab = "chat";
+    if (PHOTONS.some((x) => x.name === name)) openPhoton(name);
+    else openThread(name);
+    return;
+  }
+  if (r?.error === "trial_used") {
+    await refreshState();
+    toast(r.message || "Your 14-day free trial has already been started.", "err");
+    return;
+  }
+  if (r?.error === "signin_required") {
+    // The state this tap read was stale: park and route to sign-in,
+    // exactly as a guest's tap does.
+    parkTrialIntent(name);
+    tab = "you";
+    youView = "account";
+    connectionView = "";
+    render();
+    window.scrollTo(0, 0);
+    toast("Sign in with Google to start your free trial — it follows you to any device.");
+    return;
+  }
+  toast(r?.message || "The trial didn't start just now. Try again.", "err");
+}
 function pricingButton(kind: string, id: string, line = ""): string {
-  return `${line ? `<p class="fine">${esc(line)}</p>` : ""}<button type="button" class="btn primary" data-action="pricing-open" data-kind="${esc(kind)}" data-id="${esc(id)}">See the price — in plain words</button><p class="fine">Or start with the free trial — every assistant starts with one: 14 days, no card, no charge. ${trialLinkHtml("Start yours")}</p>`;
+  // On a Face's own pricing (a Photon or an Atom card) the trial link
+  // names that Face, so the trial starts on the assistant the visitor
+  // is looking at; on a product's or a tier's it stays general.
+  const trialName = kind === "photon" || kind === "atom" ? id : "";
+  return `${line ? `<p class="fine">${esc(line)}</p>` : ""}<button type="button" class="btn primary" data-action="pricing-open" data-kind="${esc(kind)}" data-id="${esc(id)}">See the price — in plain words</button><p class="fine">Or start with the free trial — every assistant starts with one: 14 days, no card, no charge. ${trialLinkHtml("Start yours", trialName)}</p>`;
 }
 function ownsPhoton(name: string): boolean {
-  return state?.freeCode === true || (state?.ownedSupernovas || []).includes(name);
+  return state?.freeCode === true || trialActiveFor(name) || (state?.ownedSupernovas || []).includes(name);
 }
 function ownsAtom(name: string): boolean {
   return state?.freeCode === true || (state?.ownedNovas || []).includes(name) || (state?.ownedProducts || []).includes("nova");
@@ -854,6 +1003,7 @@ function atomCardHtml(a: (typeof ATOMS)[number]): string {
   // owners count as owning each Atom here too.
   const owned =
     state?.freeCode === true ||
+    trialActiveFor(a.name) ||
     (state?.ownedNovas || []).includes(a.name) ||
     (state?.ownedProducts || []).includes("nova");
   // An Atom's backstory, from the day the owner's account was created —
@@ -4012,6 +4162,34 @@ function accountCard(): string {
   </div>` : ""}`;
 }
 
+// The trial's card in the You tab (Jan 1, 2027): while the trial is
+// live it says which assistant, how many days are left, and the day
+// it stops; once it has stopped it carries the day-14 line and the
+// way on to the Store. Nothing was deleted when it stopped — the
+// line says so. An account that never trialled gets no card here:
+// the offer itself lives on the trial lines in the Store and on the
+// Faces' cards.
+function trialCard(): string {
+  const tr = trialOf();
+  if (!tr || !tr.started || !tr.photon) return "";
+  const name = String(tr.photon);
+  const label = displayTitleForName(name);
+  if (!tr.active) {
+    return `<div class="card">
+    <h2>Your free trial</h2>
+    <p>${esc(trialExpiredLine(name))}</p>
+    <div class="row"><button class="btn primary" data-action="goto" data-tab="store">Open the Store</button></div>
+  </div>`;
+  }
+  const days = Number(tr.daysLeft) || 0;
+  return `<div class="card">
+    <h2>Your free trial</h2>
+    <p><b>${esc(label)}</b> is yours on trial — <b>${days} ${days === 1 ? "day" : "days"} left</b>. It stops on ${esc(fmtDateOnly(String(tr.endsAt || "")))} unless you say go.</p>
+    <p class="fine">Fourteen days, one real job, on your real work — no card, no charge, no auto-renew, and a reminder on day 11.</p>
+    <div class="row"><button class="btn primary" data-action="trial-start">Open ${esc(label)}</button><button class="btn" data-action="goto" data-tab="store">See the Store</button></div>
+  </div>`;
+}
+
 // The account's own id, shown plainly (Dec 27, 2026): the Wrist
 // Prism watch app asks for this id in its settings, and until now it
 // was visible nowhere in the app. This is the exact value the client
@@ -4226,7 +4404,7 @@ function renderAboutApp(): string {
 
 function renderYou(): string {
   if (youView === "connections") return renderConnected();
-  if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${accountIdCard()}${pairWatchCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
+  if (youView === "account") return smallScreen("Account", "you-back", `${accountCard()}${trialCard()}${accountIdCard()}${pairWatchCard()}${nameCard()}<div class="card"><h2>Your chats</h2><p class="meter-line">${esc(meterLine())}</p>${meterBar()}<p class="fine">Every purchase includes 300 chats a month, free forever.</p></div>${sideCard()}${novaCard()}${businessLockedCard()}`);
   if (youView === "own") return smallScreen("What you own", "you-back", `${renderPurchases()}${redeemCard()}`);
   if (youView === "memory") return smallScreen("Memory", "you-back", `${renderProfile()}${renderMemoryImport()}${renderFacts()}`);
   if (youView === "notifications") return smallScreen("Notifications", "you-back", renderNotifications());
@@ -5165,6 +5343,15 @@ document.addEventListener("click", async (e) => {
     } else {
       toast(r?.message || "That delete didn't go through. Try again.", "err");
     }
+  } else if (action === "trial-start") {
+    // A trial start link (see trialLinkHtml): the name rides along
+    // when the surface knew the assistant; beginTrialStart handles
+    // the already-trialling, guest, and signed-in cases.
+    void beginTrialStart(t.dataset.photon || "");
+  } else if (action === "trial-pick") {
+    // One tap in the trial chooser: start on the picked assistant.
+    const name = t.dataset.photon || "";
+    if (name) void doStartTrial(name);
   } else if (action === "card-chat") {
     // Owned Photon: close the card and open the thread. The card lives
     // in the Store, so the tap must also take the owner to the Chat
@@ -6431,6 +6618,17 @@ window.setTimeout(dismissBootScreen, 9000);
       // claim below still runs if the account is already signed in.
     }
   }
+  // A trial deep link lands here as /?trial= or /?trial=<assistant>
+  // (the website's trial button points here since Jan 1, 2027): park
+  // the ask exactly like the referral code, so it survives the
+  // sign-in round trip, and take it up below once the account's
+  // standing is known. An unknown name parks as a general ask — the
+  // chooser will settle it.
+  const trialParam = params.get("trial");
+  if (trialParam !== null) {
+    const named = [...PHOTONS, ...ATOMS].some((x) => x.name === trialParam) ? trialParam : "";
+    parkTrialIntent(named);
+  }
   // No opening movie (Neil, Dec 10, 2026 — saved for ads): the app
   // opens straight to Faces, with no film and no delay.
   setupKeyboardDock();
@@ -6558,6 +6756,16 @@ window.setTimeout(dismissBootScreen, 9000);
     }
   } catch {
     // A failed claim never blocks boot; the park stays for next time.
+  }
+  // Trial start, taken up (Jan 1, 2027): a parked trial ask is acted
+  // on only by a boot that carried the ask (?trial= above) or that
+  // completed a sign-in — the two moments the ask is live. Any other
+  // boot leaves the park untouched, so an ask made days ago never
+  // ambushes a later open; beginTrialStart itself settles which of
+  // its three cases (already trialling, guest, signed in) applies.
+  if (trialParam !== null || signinResult || authRecovered) {
+    const intent = takeTrialIntent();
+    if (intent && state) void beginTrialStart(intent.name);
   }
   // The tab's data loads before the first render, but it must never
   // hold the render hostage: the calls are bounded now (see req in

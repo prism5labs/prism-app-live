@@ -58,6 +58,9 @@ import {
   incrementMeter,
   meterState,
   redeemFreeCode,
+  trialState,
+  trialActiveFor,
+  startTrial,
   setCustomName,
   isUnlimited,
   getCustomization,
@@ -197,7 +200,7 @@ import {
   voiceWebhook,
   voicemailCallback,
 } from "./server/telephony";
-import { handleProactiveApi, startProactiveScheduler } from "./server/proactive";
+import { handleProactiveApi, startProactiveScheduler, createReminder } from "./server/proactive";
 import { handleDayApi } from "./server/startmyday";
 import {
   handleResearch,
@@ -579,7 +582,9 @@ function conversationLists(accountId: string) {
   };
 }
 
-// Ownership for one chat name. A Photon: its own owned row (or the free
+// Ownership for one chat name — or a live trial on that name, which
+// counts as ownership for chat while it lasts (see the trial clause
+// inside). A Photon: its own owned row (or the free
 // code, which ownsPhoton already honors). An Atom: its own owned row
 // (kind 'atom'; ownsAtom likewise honors the free code, and redeeming
 // the free code writes every Atom row besides) OR the Nova product row
@@ -590,6 +595,11 @@ function conversationLists(accountId: string) {
 // which is a wider gate than "may chat with this Atom" and is not
 // reused here.
 function ownsChatName(accountId: string, name: string): boolean {
+  // The trial clause (Jan 1, 2027): a live trial opens its one
+  // assistant's chat exactly as ownership does, and closes it again
+  // the moment day 14 passes — trialState computes that from the
+  // start stamp on every call, so no job has to run to end a trial.
+  if (trialActiveFor(getOrCreateAccount(accountId), name)) return true;
   if (photonByName(name)) return ownsPhoton(accountId, name);
   if (atomByName(name)) {
     if (ownsAtom(accountId, name)) return true;
@@ -625,6 +635,20 @@ async function prepareChat(
   if (message.length > 4000) return { error: bad("message too long", 400) };
 
   if (!ownsChatName(accountId, photon)) {
+    // An expired trial on this very assistant gets its own answer
+    // (Jan 1, 2027): the day-14 line Neil approved, word for word,
+    // with the assistant's name in it. Everything from the trial is
+    // still here — only the chatting has stopped.
+    const trial = trialState(getOrCreateAccount(accountId));
+    if (trial.started && !trial.active && trial.photon === photon) {
+      return {
+        error: json({
+          ok: false,
+          error: "trial_expired",
+          message: `Your 14 days are up — ${photon} has stopped, and everything from your trial is still here. Keep ${photon} from the Store whenever you're ready.`,
+        }),
+      };
+    }
     return {
       error: json({
         ok: false,
@@ -802,6 +826,11 @@ function stateFor(accountId: string) {
     // with POST /api/profile { side }. The device copy (prism.side.v1)
     // is a cache — this field is the truth.
     side: profile.side,
+    // The 14-day free trial (Jan 1, 2027): started/photon/endsAt/
+    // daysLeft, computed fresh from the start stamp on every state
+    // read, so the client shows the trial's standing without a second
+    // endpoint — and `active` says whether the door is open today.
+    trial: trialState(a),
     meter: meterState(a),
     upkeep: a.upkeep,
     freeCode: a.free_code,
@@ -1084,6 +1113,69 @@ async function handleApi(req: Request, path: string): Promise<Response> {
       });
     }
     return json({ ok: false, message: "That code doesn't match" });
+  }
+
+  // POST /api/trial/start — the 14-day free trial, started in the app
+  // (Jan 1, 2027). Before this route the trial existed only as a form
+  // on the website that opened the visitor's email app; there was no
+  // way to grant one at all. The rules, Neil's rulings of Jan 1, 2027:
+  // a Google-signed-in account only (the trial follows the person, so
+  // the 14 days can be counted and cannot be farmed by clearing
+  // browser data); ONE assistant, the one named in the body; the
+  // standard 300-chat meter (isUnlimited untouched); one trial per
+  // person, ever — startTrial's UPDATE only lands while no trial was
+  // ever started on the account; no card, and nothing here touches
+  // Stripe. On start, the day-11 reminder the copy promises is written
+  // into the reminders table, which the notifications feed surfaces
+  // when it comes due — in-app only, no email, no new sender.
+  if (path === "/api/trial/start" && method === "POST") {
+    const body = await readBody(req);
+    const accountId = accountIdFrom(req, body);
+    if (!isValidAccountId(accountId)) return bad("accountId required", 400);
+    const photon = String(body.photon || "");
+    if (!isChatName(photon)) return bad("unknown photon", 400);
+    if (!authStatus(accountId).signedIn) {
+      return json(
+        {
+          ok: false,
+          error: "signin_required",
+          message:
+            "Sign in with Google first — the trial follows you to any device, so it starts on your account, not on this browser.",
+        },
+        403,
+      );
+    }
+    const before = getOrCreateAccount(accountId);
+    if (before.trial_started_at) {
+      return json({
+        ok: false,
+        error: "trial_used",
+        message: "Your 14-day free trial has already been started — one trial per person, and it is already on your account.",
+        ...stateFor(accountId),
+      });
+    }
+    if (!startTrial(accountId, photon)) {
+      // Lost a race with a second start tap: the account has its
+      // trial now, which is the answer either way.
+      return json({
+        ok: false,
+        error: "trial_used",
+        message: "Your 14-day free trial has already been started — one trial per person, and it is already on your account.",
+        ...stateFor(accountId),
+      });
+    }
+    const started = getOrCreateAccount(accountId);
+    const day11 = new Date(Date.parse(started.trial_started_at!) + 11 * 24 * 60 * 60 * 1000).toISOString();
+    createReminder(
+      accountId,
+      "Your free trial ends in 3 days — it stops on day 14 unless you say go",
+      day11,
+    );
+    return json({
+      ok: true,
+      message: `Your 14-day free trial of ${photon} has started.`,
+      ...stateFor(accountId),
+    });
   }
 
   // GET /api/customize?photon= — the saved customization for one Photon.

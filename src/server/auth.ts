@@ -350,7 +350,8 @@ export function getBackstories(
 // the old one is dropped — nothing is ever duplicated. The accounts
 // row itself merges: the earlier creation date, the union of upkeep and
 // free-code flags, the custom name when the new account has none, and
-// the sum of this month's meter when both used chats this month.
+// the sum of this month's meter when both used chats this month. The
+// trial pair merges by the earlier trial start (see migrateAccount).
 
 const MIGRATABLE_TABLES = [
   "owned",
@@ -466,10 +467,26 @@ export function migrateAccount(fromId: string, toId: string): { moved: number; m
       const sameMonth = from.meter_month === to.meter_month;
       const meterUsed = sameMonth ? to.meter_used + from.meter_used : to.meter_used;
       const meterMonth = to.meter_month;
+      // The trial merges by its own rule (Jan 1, 2027): one trial per
+      // person, ever, so the merged account keeps whichever trial
+      // started EARLIER — its start and its assistant together — and a
+      // second device can never restart the clock. When only one side
+      // ever trialled, that side's pair carries over whole.
+      let trialStartedAt: string | null = null;
+      let trialPhoton: string | null = null;
+      if (from.trial_started_at && to.trial_started_at) {
+        const earlier = from.trial_started_at < to.trial_started_at ? from : to;
+        trialStartedAt = earlier.trial_started_at;
+        trialPhoton = earlier.trial_photon ?? null;
+      } else if (from.trial_started_at || to.trial_started_at) {
+        const side = from.trial_started_at ? from : to;
+        trialStartedAt = side.trial_started_at;
+        trialPhoton = side.trial_photon ?? null;
+      }
       db.query(
         `UPDATE accounts SET created_at = ?, custom_name = ?, upkeep = ?, upkeep_since = ?,
-         free_code = ?, meter_used = ?, meter_month = ? WHERE id = ?`,
-      ).run(createdAt, customName, upkeep, upkeepSince, freeCode, meterUsed, meterMonth, toId);
+         free_code = ?, meter_used = ?, meter_month = ?, trial_started_at = ?, trial_photon = ? WHERE id = ?`,
+      ).run(createdAt, customName, upkeep, upkeepSince, freeCode, meterUsed, meterMonth, trialStartedAt, trialPhoton, toId);
     }
     db.query(`DELETE FROM accounts WHERE id = ?`).run(fromId);
   })();

@@ -121,6 +121,10 @@ h4 { font-size: var(--t-secondary); }
 
 p { margin: 0 0 10px; }
 a { color: var(--teal); }
+/* Trial start links (Jan 1, 2027) are buttons in a link's clothes:
+   they start the trial in the app instead of leaving for the
+   website's form, so they keep the link's look exactly. */
+.trial-link { background: none; border: none; padding: 0; font: inherit; color: var(--teal); text-decoration: underline; cursor: pointer; }
 
 /* ---------- Sticky brand header: gallery style, gem signature ---------- */
 /* Phone shape: the sticky header extends into the status-bar / notch

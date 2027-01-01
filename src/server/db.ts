@@ -397,6 +397,21 @@ try {
   console.error("messages edited_at migration failed:", err);
 }
 
+// --- Trial columns added Jan 1, 2027 (the instant 14-day free trial) ---
+// Older databases have accounts without the trial pair. Add them the
+// same way as the columns above: idempotent, and any failure must
+// never stop the server starting, so it is caught and logged. Null is
+// the default and means "never trialled" — every existing account
+// keeps exactly the access it had.
+try {
+  const _tcols = db.query(`PRAGMA table_info(accounts)`).all() as { name: string }[];
+  const _tnames = new Set(_tcols.map((c) => c.name));
+  if (!_tnames.has("trial_started_at")) db.exec(`ALTER TABLE accounts ADD COLUMN trial_started_at TEXT`);
+  if (!_tnames.has("trial_photon")) db.exec(`ALTER TABLE accounts ADD COLUMN trial_photon TEXT`);
+} catch (err) {
+  console.error("accounts trial migration failed:", err);
+}
+
 // --- Atom renames, Nov 22, 2026 (June -> Jude, Cleo -> Clive, Pearl -> Pierce) ---
 // Three of the twelve Atoms were renamed at Neil's ruling: the portraits
 // are men and the old names were women's. Threads, messages and
@@ -560,6 +575,8 @@ export type Account = {
   free_code: boolean;
   meter_used: number;
   meter_month: string;
+  trial_started_at: string | null;
+  trial_photon: string | null;
 };
 
 function currentMonth(): string {
@@ -577,6 +594,8 @@ function rowToAccount(row: any): Account {
     free_code: row.free_code === 1,
     meter_used: row.meter_used,
     meter_month: row.meter_month,
+    trial_started_at: row.trial_started_at ?? null,
+    trial_photon: row.trial_photon ?? null,
   };
 }
 
@@ -688,6 +707,68 @@ export function redeemFreeCode(accountId: string): void {
     `INSERT OR IGNORE INTO owned (account_id, kind, ref, created_at)
      SELECT ?, 'product', slug, ? FROM (SELECT 'supernova' AS slug UNION ALL SELECT 'satellite' UNION ALL SELECT 'nova' UNION ALL SELECT 'personal-upkeep')`,
   ).run(accountId, now);
+}
+
+// --- The 14-day free trial (Jan 1, 2027) ---
+// One trial per account, ever: trial_started_at is set exactly once
+// (startTrial's UPDATE only lands while it is still null) and never
+// cleared. The trial covers ONE assistant — the chat name in
+// trial_photon, a Photon or an Atom — on the standard meter:
+// isUnlimited is deliberately untouched, so a trialling account keeps
+// the same 300 chats a month as any account without Upkeep. Expiry is
+// computed from trial_started_at on every read, so the stop on day 14
+// is automatic and exact — no job has to run to end a trial, and
+// nothing is ever deleted when it ends: threads, messages and
+// purchases stay exactly as they are, and buying the assistant
+// afterwards unlocks it permanently through the ordinary owned row.
+
+export const TRIAL_DAYS = 14;
+const TRIAL_MS = TRIAL_DAYS * 24 * 60 * 60 * 1000;
+
+export type TrialState = {
+  started: boolean;
+  photon: string | null;
+  startedAt: string | null;
+  endsAt: string | null;
+  daysLeft: number;
+  active: boolean;
+};
+
+export function trialState(a: Account, nowMs: number = Date.now()): TrialState {
+  if (!a.trial_started_at || !a.trial_photon) {
+    return { started: false, photon: null, startedAt: null, endsAt: null, daysLeft: 0, active: false };
+  }
+  const startMs = Date.parse(a.trial_started_at);
+  const endMs = startMs + TRIAL_MS;
+  const active = nowMs < endMs;
+  return {
+    started: true,
+    photon: a.trial_photon,
+    startedAt: a.trial_started_at,
+    endsAt: new Date(endMs).toISOString(),
+    daysLeft: active ? Math.max(0, Math.ceil((endMs - nowMs) / (24 * 60 * 60 * 1000))) : 0,
+    active,
+  };
+}
+
+// May this account chat with `name` on its trial right now? True only
+// while the trial is live and `name` is the one assistant on trial.
+export function trialActiveFor(a: Account, name: string): boolean {
+  const t = trialState(a);
+  return t.active && t.photon === name;
+}
+
+// Start the account's one trial on `photon`. Returns false when a
+// trial was already started on this account at any time in the past —
+// the UPDATE's WHERE clause is the enforcement, so two starts racing
+// each other still land exactly one trial.
+export function startTrial(accountId: string, photon: string): boolean {
+  getOrCreateAccount(accountId);
+  const now = new Date().toISOString();
+  const r = db
+    .query(`UPDATE accounts SET trial_started_at = ?, trial_photon = ? WHERE id = ? AND trial_started_at IS NULL`)
+    .run(now, photon, accountId);
+  return r.changes === 1;
 }
 
 // --- Nova settings (Nov 19, 2026) ---

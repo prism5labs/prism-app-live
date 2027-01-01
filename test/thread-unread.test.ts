@@ -265,6 +265,6 @@ describe("mark as unread: source wiring", () => {
     expect(apiSrc).toContain("threadsReadRestore: (markers:");
     expect(mainSrc).toContain('data-action="notifications-read-all"');
     expect(mainSrc).toContain('data-action="notifications-read-undo"');
-    expect(swSrc).toContain('const CACHE = "prism5-v152"');
+    expect(swSrc).toContain('const CACHE = "prism5-v153"');
   });
 });

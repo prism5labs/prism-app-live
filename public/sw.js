@@ -743,7 +743,15 @@
 // talk button's pill language; tapping one sends it down the typed
 // message path. The chips render only while the thread is empty and
 // retire with its first message. No other behaviour change.
-const CACHE = "prism5-v152";
+// v153 (Jan 1, 2027): the 14-day free trial starts in the app. Trial
+// links no longer leave for the website's mailto form: a signed-in
+// visitor starts on one assistant with one tap (POST /api/trial/start,
+// one trial per person ever, standard meter, day-11 reminder in the
+// feed, automatic stop on day 14 with nothing deleted); a guest is
+// routed to the You tab's sign-in card with the ask parked across
+// the sign-in trip, and the website's ?trial= deep link lands in the
+// same flow. The You tab's Account view carries the trial's card.
+const CACHE = "prism5-v153";
 // v110 (Dec 13, 2026): Prism own Android WebView shell behind her own sign-in, You > About this app, path-scoped auth return; Nova/Supernova downloads stay home. Auth and asset-link requests are never cached.
 // v109 (Dec 13, 2026): server-only change — Nova's old download
 // routes here redirect to Nova's own Android download
